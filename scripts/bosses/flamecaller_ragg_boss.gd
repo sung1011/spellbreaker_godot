@@ -108,6 +108,8 @@ func _enter_phase_two() -> void:
 	_action_timer = 1.05
 	SfxSynth.play(&"stagger_break", 0.02, 2.0)
 	CombatFeel.shake(12.0, 0.36)
+	CombatFeel.chroma_pulse(0.017, 0.30)
+	CombatVfx.spawn_boss_phase_burst(global_position, Color(1.0, 0.38, 0.12))
 	CombatFeel.spawn_text(global_position + Vector2(0.0, -78.0), "PHASE 2: 熔核狂怒 (自爆火灵登场!)", Color(1.0, 0.44, 0.16), 1.55)
 	GameEvents.arena_phase_changed.emit(2)
 	_reposition_anchor()
@@ -147,6 +149,7 @@ func _execute_next_pattern() -> void:
 
 
 func _reposition_anchor() -> void:
+	var old_pos := global_position
 	var player := _get_player()
 	var best_pos: Vector2 = ANCHORS[1]
 	var best_dist := -1.0
@@ -157,7 +160,10 @@ func _reposition_anchor() -> void:
 		if d > best_dist:
 			best_dist = d
 			best_pos = anchor
+	CombatVfx.spawn_burst(old_pos, Color(1.0, 0.42, 0.14), 14, 100.0, 290.0)
 	global_position = best_pos
+	CombatVfx.spawn_ring(best_pos, Color(1.0, 0.48, 0.16), 16.0, 78.0, 0.24, 4.0)
+	CombatVfx.spawn_burst(best_pos, Color(1.0, 0.62, 0.18), 16, 110.0, 320.0)
 	SfxSynth.play(&"charge", 0.06, -2.0)
 
 
@@ -238,6 +244,8 @@ func _on_cast_completed(spell: SpellData) -> void:
 	elif spell.id == &"flame_nova":
 		# Uninterrupted Flame Nova fires a 10-way radial ring of fireballs!
 		CombatFeel.shake(10.0, 0.28)
+		CombatVfx.spawn_ring(global_position, Color(1.0, 0.44, 0.14), 22.0, 190.0, 0.32, 6.0)
+		CombatVfx.spawn_burst(global_position, Color(1.0, 0.56, 0.18), 24, 150.0, 420.0)
 		CombatFeel.spawn_text(global_position + Vector2(0.0, -76.0), "烈焰新星爆发!", Color(1.0, 0.32, 0.14), 1.35)
 		for i in range(10):
 			var dir := Vector2.RIGHT.rotated(float(i) * (TAU / 10.0))

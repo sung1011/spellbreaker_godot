@@ -52,6 +52,17 @@ func attach_to_world(parent: Node) -> void:
 	_canvas = _glow_canvas
 
 
+func clear_all() -> void:
+	_particles.clear()
+	_dust.clear()
+	_rings.clear()
+	_slashes.clear()
+	_bolts.clear()
+	_flares.clear()
+	_pillars.clear()
+	_request_redraw()
+
+
 func _process(delta: float) -> void:
 	if _glow_canvas == null or not is_instance_valid(_glow_canvas):
 		return

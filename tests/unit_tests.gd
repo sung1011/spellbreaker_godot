@@ -44,6 +44,7 @@ func _run_all() -> void:
 	await _run_async_test("Integration: Boss 5 Archon Singularity 3 phases, Mirror Clone shatter stagger & P3 soft enrage", _test_archon_boss_integration)
 	await _run_async_test("Integration: Mythic-exclusive boss variants (dual Grimoires, double SoakTowers, dual EmberImps)", _test_mythic_variants_integration)
 	await _run_async_test("v1.1 Visuals, Additive VFX, Post-FX & Combat Feel: 10 player poses, BLEND_MODE_ADD, kick lunge & [H] HUD overlay", _test_v11_polish_and_postfx)
+	await _run_async_test("v1.2 Depth, Biomes, DBM HUD & Multi-Theme BGM: Perfect Dash, Rail-Shot, Air-Kick Stall, Stage Biomes & Grade Stamp", _test_v12_combat_dbm_bgm_and_stage)
 
 	CombatStats.set_difficulty(DifficultyConfig.Tier.NORMAL)
 	CombatStats.set_talent(TalentBuild.Spec.BREAKER)
@@ -983,6 +984,84 @@ func _test_v11_polish_and_postfx() -> void:
 
 	arena.queue_free()
 	await get_tree().process_frame
+
+
+func _test_v12_combat_dbm_bgm_and_stage() -> void:
+	# 1. New v1.2 Foley SFX registered
+	for sfx_id: StringName in [&"perfect_dash", &"rail_shot", &"boss_intro", &"grade_stamp"]:
+		_assert_true(SfxSynth._streams.has(sfx_id), "SfxSynth registers v1.2 sound %s" % String(sfx_id))
+
+	# 2. Multi-Theme Gothic BGM lazy caching & Boss theme switching
+	BgmSynth.set_boss_theme(&"ragg")
+	_assert_true(BgmSynth.current_theme == &"ragg", "BgmSynth switches to Flamecaller Ragg theme")
+	BgmSynth.set_boss_theme(&"archon")
+	_assert_true(BgmSynth.current_theme == &"archon", "BgmSynth switches to Archon Singularity theme")
+	BgmSynth.set_boss_theme(&"default")
+	_assert_true(BgmSynth.current_theme == &"default", "BgmSynth resets cleanly to default theme")
+
+	# 3. Arena + Player v1.2 mechanics: Perfect Dash, Overcharged Rail-Shot, Air-Kick Stall, Boss Biomes & DBM HUD
+	CombatStats.reset(false)
+	CombatStats.set_difficulty(DifficultyConfig.Tier.NORMAL)
+	CombatStats.set_talent(TalentBuild.Spec.TURRET)
+
+	var arena_scene := load("res://scenes/main/arena.tscn") as PackedScene
+	var arena := arena_scene.instantiate() as ArenaController
+	add_child(arena)
+	await get_tree().process_frame
+
+	arena._start_mode(ArenaController.EncounterMode.RAGG_ONLY)
+	await get_tree().process_frame
+	_assert_true(arena._biome_kind == &"ragg", "RAGG_ONLY switches arena stage biome to ragg")
+	_assert_true(BgmSynth.current_theme == &"ragg", "RAGG_ONLY activates Boss-specific BGM theme")
+
+	var player := arena.get_node("Entities/Player") as PlayerController
+	player.charge_ability.consume()
+	var charges_before := player.charge_ability.current_charges
+	player._charge_timer = 0.14
+	player.hurtbox.invulnerable = true
+	player.overcharge_ready = false
+	var evaded_atk := CombatAttack.make(20.0, null, 0.0, false, 0.0, Vector2.ZERO, &"test_fire")
+	player.hurtbox.receive_hit(evaded_atk)
+	_assert_true(CombatStats.perfect_dashes == 1, "Evading an active attack during Charge dash triggers Perfect Dash")
+	_assert_true(player.charge_ability.current_charges == charges_before + 1, "Perfect Dash refunds +1 Charge")
+	_assert_true(player.overcharge_ready, "Perfect Dash immediately primes Overcharged Piercing Rail-Shot")
+
+	# Fire Overcharged Piercing Rail-Shot -> consumes overcharge_ready & spawns pierce_count >= 2 projectile
+	var entities := arena.get_node("Entities")
+	var child_count_before := entities.get_child_count()
+	player._fire_primary_shot()
+	_assert_true(not player.overcharge_ready, "Firing Overcharged Rail-Shot consumes overcharge_ready")
+	var saw_piercing := false
+	for i in range(child_count_before, entities.get_child_count()):
+		var c := entities.get_child(i)
+		if c is ProjectileBullet and (c as ProjectileBullet).pierce_count >= 2:
+			saw_piercing = true
+	_assert_true(saw_piercing, "Overcharged Rail-Shot spawns piercing ProjectileBullet with pierce_count >= 2")
+
+	# Air-Kick Stall when airborne
+	player.global_position = Vector2(500.0, 420.0)
+	player.velocity = Vector2(0.0, 260.0)
+	player._kick_cd = 0.0
+	player._perform_interrupt_kick()
+	_assert_true(player.velocity.y <= -130.0, "Airborne Interrupt Kick applies upward Air-Kick Stall momentum")
+
+	# Verify Boss Biome switches for Archon & HUD Cinematic Ribbon + Results Modal Grade Stamp
+	arena._start_mode(ArenaController.EncounterMode.ARCHON_ONLY)
+	await get_tree().process_frame
+	_assert_true(arena._biome_kind == &"archon", "ARCHON_ONLY switches arena stage biome to archon orrery")
+	var hud := arena._hud
+	_assert_true(hud._ribbon_timer > 0.0, "Spawning a Boss triggers non-blocking Cinematic Entrance Ribbon")
+
+	hud.show_banner("测试通关", "S 级试炼完成")
+	hud._process(0.30)
+	_assert_true(hud._stamp_played, "Results banner plays animated Grade Stamp slam after 0.24s")
+	hud.clear_banner()
+
+	BgmSynth.set_boss_theme(&"default")
+	Engine.time_scale = 1.0
+	arena.queue_free()
+	await get_tree().process_frame
+
 
 
 

@@ -71,6 +71,9 @@ var _shockwave_ring_pos: Vector2 = Vector2.ZERO
 
 var _hurt_iframe_timer: float = 0.0
 var _muzzle_flash_timer: float = 0.0
+var _perfect_dash_icd: float = 0.0
+var _shot_combo_count: int = 0
+var overcharge_ready: bool = false
 var _spell_data: SpellData
 
 const COMBAT_FX_SHADER := preload("res://assets/shaders/sprite_combat_fx.gdshader")
@@ -146,6 +149,7 @@ func _ready() -> void:
 	hurtbox.add_child(hurt_col)
 	add_child(hurtbox)
 	hurtbox.hit_received.connect(_on_hit_received)
+	hurtbox.attack_evaded.connect(_on_attack_evaded)
 
 	# Kick Hitbox: Layer 6 = PlayerHitbox (32), Mask 5 = EnemyHurtbox (16)
 	kick_hitbox = HitboxComponent.new()
@@ -233,6 +237,9 @@ func reset_for_encounter(spawn_pos: Vector2) -> void:
 	_kick_interrupted_cast = false
 	_spell_cd = 0.0
 	_hurt_iframe_timer = 0.0
+	_perfect_dash_icd = 0.0
+	_shot_combo_count = 0
+	overcharge_ready = false
 	_jumps_left = 2
 	_lightning_arcs.clear()
 	for i in range(_scarf_points.size()):
@@ -289,6 +296,7 @@ func _tick_timers(delta: float) -> void:
 	_spell_buffer_timer = maxf(0.0, _spell_buffer_timer - delta)
 	_muzzle_flash_timer = maxf(0.0, _muzzle_flash_timer - delta)
 	_shockwave_ring_timer = maxf(0.0, _shockwave_ring_timer - delta)
+	_perfect_dash_icd = maxf(0.0, _perfect_dash_icd - delta)
 
 	if _kick_visual_timer > 0.0:
 		_kick_visual_timer -= delta
@@ -448,14 +456,39 @@ func _handle_actions() -> void:
 
 func _fire_primary_shot() -> void:
 	_shoot_timer = _active_shoot_interval
-	_muzzle_flash_timer = 0.065
-	_recoil_offset = (-aim_dir * 3.2).limit_length(3.5)
 	var relic_eff := CombatStats.get_relic_effects()
 	var hp_bonus := (1.0 + float(relic_eff["high_hp_weapon_bonus"])) if health.get_ratio() >= 0.75 else 1.0
+	var muzzle := global_position + aim_dir * 24.0 + Vector2(0.0, -4.0)
+
+	if overcharge_ready:
+		# Mega Man X inspired Overcharged Piercing Rail-Shot!
+		overcharge_ready = false
+		_shot_combo_count = 0
+		_muzzle_flash_timer = 0.11
+		_recoil_offset = (-aim_dir * 6.2).limit_length(6.5)
+		var rail_dmg := 34.0 * _active_bullet_dmg_mult * hp_bonus * status.damage_buff_multiplier
+		var rail_atk := CombatAttack.make(rail_dmg, self, 16.0, false, 0.0, aim_dir * 165.0, &"player_rail_shot")
+		var rail := ProjectileBullet.new()
+		rail.pierce_count = 2
+		rail.configure(muzzle, aim_dir, 1080.0, rail_atk, true, Color(1.0, 0.90, 0.34), 10.5, 1.5)
+		get_parent().add_child(rail)
+		CombatVfx.spawn_impact_flare(muzzle, Color(1.0, 0.90, 0.34), aim_dir, 1.25)
+		CombatFeel.camera_kick(-aim_dir * 4.2)
+		CombatFeel.shake(4.5, 0.12)
+		SfxSynth.play(&"rail_shot", 0.04, 1.5)
+		return
+
+	_shot_combo_count += 1
+	if _shot_combo_count >= 7:
+		_shot_combo_count = 0
+		overcharge_ready = true
+		SfxSynth.play(&"skill_ready", 0.03, -5.0)
+
+	_muzzle_flash_timer = 0.065
+	_recoil_offset = (-aim_dir * 3.2).limit_length(3.5)
 	var dmg := 12.0 * _active_bullet_dmg_mult * hp_bonus * status.damage_buff_multiplier
 	var atk := CombatAttack.make(dmg, self, 2.5, false, 0.0, aim_dir * 45.0, &"player_shot")
 	var bullet := ProjectileBullet.new()
-	var muzzle := global_position + aim_dir * 24.0 + Vector2(0.0, -4.0)
 	var col := Color(1.0, 0.88, 0.35) if status.damage_buff_remaining > 0.0 else Color(0.28, 0.94, 1.0)
 	bullet.configure(muzzle, aim_dir, 840.0, atk, true, col, 5.5, 1.4)
 	get_parent().add_child(bullet)
@@ -468,11 +501,13 @@ func _perform_interrupt_kick() -> void:
 	_kick_visual_timer = KICK_ACTIVE_TIME + 0.06
 	_kick_interrupted_cast = false
 	kick_hitbox.scale.x = float(facing)
-	# Tactile forward lunge + additive crescent blade wave
+	# Tactile forward lunge + crisp Air-Kick Stall when contesting elevated casters!
 	velocity.x = float(facing) * maxf(absf(velocity.x), 210.0) + float(facing) * 145.0
+	if not is_on_floor():
+		velocity.y = minf(velocity.y, -135.0)
 	_squash_scale = Vector2(1.24, 0.82)
 	CombatFeel.camera_kick(Vector2(float(facing) * 5.5, 0.0))
-	CombatVfx.spawn_slash_arc(global_position + Vector2(float(facing) * 32.0, -4.0), facing, Color(1.0, 0.88, 0.28), Color(0.28, 0.96, 1.0), 58.0, 0.20)
+	CombatVfx.spawn_slash_arc(global_position + Vector2(float(facing) * 32.0, -4.0), facing, Color(1.0, 0.88, 0.28), Color(0.28, 0.96, 1.0), 58.0, 0.22)
 	var dmg := 18.0 * status.damage_buff_multiplier
 	var atk := CombatAttack.make(dmg, self, 12.0, true, 0.0, Vector2(float(facing) * 180.0, -60.0), &"interrupt_kick")
 	kick_hitbox.arm(atk)
@@ -527,8 +562,9 @@ func _trigger_charge_landing_blast() -> void:
 
 
 func _on_interrupt_succeeded(target: Node2D, _spell_name: String) -> void:
-	# Core WoW/Action dopamine loop: restore a Charge + grant +25% damage buff for 3.0s
+	# Core WoW/Action dopamine loop: restore a Charge + +25% damage buff + prime Overcharged Rail-Shot!
 	_kick_interrupted_cast = true
+	overcharge_ready = true
 	charge_ability.grant_charge(1)
 	status.apply_damage_buff(1.25, 3.0)
 	var relic_eff := CombatStats.get_relic_effects()
@@ -539,7 +575,7 @@ func _on_interrupt_succeeded(target: Node2D, _spell_name: String) -> void:
 	Input.start_joy_vibration(0, 0.35, 0.65, 0.16)
 	var is_last_sec := target != null and is_instance_valid(target) and (target is EnemyBase) and (target as EnemyBase).cast_bar.last_interrupt_was_last_second
 	if not is_last_sec:
-		CombatFeel.spawn_text(global_position + Vector2(0.0, -64.0), "冲锋充能 +1! +25% 伤害", Color(0.35, 1.0, 0.72), 1.05)
+		CombatFeel.spawn_text(global_position + Vector2(0.0, -64.0), "冲锋+1 · 穿透重炮就绪!", Color(0.35, 1.0, 0.72), 1.05)
 
 	# Breaker Talent Perk: Chain Lightning zaps nearby enemies on every interrupt!
 	if _interrupt_lightning_enabled and target != null and is_instance_valid(target):
@@ -584,6 +620,24 @@ func _on_raid_mechanic_completed(_kind: StringName) -> void:
 		health.heal(heal_amt)
 		GameEvents.player_damaged.emit(health.current_hp, health.max_hp)
 		CombatFeel.spawn_text(global_position + Vector2(0.0, -56.0), "机制守护 +%d HP" % int(heal_amt), Color(0.55, 0.95, 1.0), 1.05)
+
+
+func _on_attack_evaded(_attack: CombatAttack) -> void:
+	# Perfect Dash: phasing through an active enemy attack during Charge i-frames!
+	if health.is_dead or _charge_timer <= 0.0 or _perfect_dash_icd > 0.0:
+		return
+	_perfect_dash_icd = 0.65
+	charge_ability.grant_charge(1)
+	overcharge_ready = true
+	SfxSynth.play(&"perfect_dash", 0.03, 2.0)
+	CombatFeel.hitstop(0.06, 0.06)
+	CombatFeel.slow_motion(0.22, 0.45)
+	CombatFeel.chroma_pulse(0.015, 0.24)
+	CombatFeel.impact_frame(Color(0.32, 0.96, 1.0), 0.06)
+	CombatVfx.spawn_ring(global_position, Color(0.32, 0.96, 1.0), 14.0, 128.0, 0.30, 5.5)
+	CombatVfx.spawn_burst(global_position, Color(1.0, 0.92, 0.38), 16, 140.0, 420.0, 5.2, 0.36, 120.0)
+	CombatFeel.spawn_text(global_position + Vector2(0.0, -76.0), "极限闪避!! 充能+1 & 重炮就绪", Color(0.36, 0.98, 1.0), 1.32)
+	GameEvents.player_perfect_dash.emit(global_position)
 
 
 func _on_hit_received(attack: CombatAttack) -> void:
@@ -758,6 +812,14 @@ func _draw() -> void:
 		draw_circle(Vector2(0.0, -2.0), r, Color(0.68, 0.36, 1.0, 0.14))
 		draw_arc(Vector2(0.0, -2.0), r, 0.0, TAU, 36, Color(0.80, 0.54, 1.0, 0.92), 2.8)
 		draw_arc(Vector2(0.0, -2.0), r * 0.72, -_anim_clock * 5.0, -_anim_clock * 5.0 + PI * 1.3, 24, Color(1.0, 0.92, 0.55, 0.75), 1.8)
+
+	# Diegetic Overcharged Rail-Shot glowing plasma orb at arm-cannon tip!
+	if overcharge_ready and not health.is_dead:
+		var cannon_tip := aim_dir * 25.0 + Vector2(0.0, -4.0)
+		var pulse_r := 11.0 + 3.0 * sin(_anim_clock * 16.0)
+		draw_circle(cannon_tip, pulse_r * 1.4, Color(1.0, 0.88, 0.30, 0.28))
+		draw_arc(cannon_tip, pulse_r, _anim_clock * 9.0, _anim_clock * 9.0 + PI * 1.5, 18, Color(1.0, 0.94, 0.45, 0.95), 2.4)
+		draw_circle(cannon_tip, 5.2, Color(1.0, 0.99, 0.88, 0.95))
 
 	# Crisp cross-star muzzle flare at arm-cannon tip
 	if _muzzle_flash_timer > 0.0:

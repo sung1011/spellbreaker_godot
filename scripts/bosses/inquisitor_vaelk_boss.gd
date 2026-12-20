@@ -172,10 +172,13 @@ func _enter_phase(new_phase: int) -> void:
 	_update_cast_speed_scale()
 	SfxSynth.play(&"stagger_break", 0.02, 2.2)
 	CombatFeel.shake(12.0, 0.38)
+	CombatFeel.chroma_pulse(0.016, 0.28)
 	if phase == 2:
+		CombatVfx.spawn_boss_phase_burst(global_position, Color(1.0, 0.82, 0.28))
 		CombatFeel.spawn_text(global_position + Vector2(0.0, -78.0), "PHASE 2: 圣殿双控试炼!", Color(1.0, 0.84, 0.32), 1.55)
 		GameEvents.arena_phase_changed.emit(2)
 	elif phase == 3:
+		CombatVfx.spawn_boss_phase_burst(global_position, Color(1.0, 0.28, 0.36))
 		CombatFeel.spawn_text(global_position + Vector2(0.0, -78.0), "PHASE 3: 终末裁决 (+20% 施法加速)!", Color(1.0, 0.32, 0.42), 1.6)
 		GameEvents.arena_phase_changed.emit(3)
 
@@ -245,12 +248,17 @@ func _start_charge_dash() -> void:
 		&"lance_charge"
 	)
 	_charge_hitbox.arm(atk)
+	CombatFeel.impact_frame(Color(1.0, 0.72, 0.24), 0.065)
+	CombatVfx.spawn_ring(global_position, Color(1.0, 0.72, 0.22), 18.0, 88.0, 0.22, 4.5)
+	CombatVfx.spawn_burst(global_position, Color(1.0, 0.56, 0.20), 16, 120.0, 360.0)
 	SfxSynth.play(&"charge", 0.03, 2.0)
 
 
 func _process_charge_dash(delta: float) -> void:
 	velocity.x = _charge_dir * CHARGE_SPEED
 	_charge_timer -= delta
+	if randf() < 0.65:
+		CombatVfx.spawn_streaks(global_position + Vector2(-_charge_dir * 24.0, randf_range(-16.0, 16.0)), Vector2(-_charge_dir, 0.0), 0.35, Color(1.0, 0.68, 0.22), 3, 140.0, 320.0, 4.0, 0.18)
 
 	# Check collision with intact Sanctum Pillars -> self-stun crash reward!
 	for node in get_tree().get_nodes_in_group("arena_pillars"):
@@ -280,6 +288,9 @@ func _stop_charge() -> void:
 func _on_pillar_crash() -> void:
 	_stop_charge()
 	_charges_queued = 0
+	CombatFeel.chroma_pulse(0.018, 0.28)
+	CombatVfx.spawn_ring(global_position, Color(1.0, 0.86, 0.28), 24.0, 175.0, 0.34, 6.0)
+	CombatVfx.spawn_burst(global_position, Color(1.0, 0.82, 0.32), 26, 160.0, 460.0)
 	# Apply heavy stagger + force crash vulnerability window (3.2s)
 	var broken := stagger.apply_stagger_damage(45.0)
 	if not broken and not stagger.is_staggered:

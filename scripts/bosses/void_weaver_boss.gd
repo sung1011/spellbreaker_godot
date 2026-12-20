@@ -111,6 +111,8 @@ func _enter_phase_two() -> void:
 	_pattern_index = 0
 	SfxSynth.play(&"stagger_break", 0.02, 2.0)
 	CombatFeel.shake(12.0, 0.4)
+	CombatFeel.chroma_pulse(0.016, 0.28)
+	CombatVfx.spawn_boss_phase_burst(global_position, Color(0.78, 0.36, 1.0))
 	CombatFeel.spawn_text(global_position + Vector2(0.0, -76.0), "PHASE 2: 虚空降临!", Color(0.82, 0.42, 1.0), 1.55)
 	GameEvents.arena_phase_changed.emit(2)
 	_teleport_to_furthest_anchor()
@@ -158,6 +160,7 @@ func _execute_next_pattern() -> void:
 
 
 func _teleport_to_furthest_anchor() -> void:
+	var old_pos := global_position
 	var player := _get_player()
 	var best_pos: Vector2 = ANCHORS[1]
 	var best_dist := -1.0
@@ -169,7 +172,12 @@ func _teleport_to_furthest_anchor() -> void:
 		if d > best_dist:
 			best_dist = d
 			best_pos = anchor
+	CombatVfx.spawn_ring(old_pos, Color(0.68, 0.30, 1.0), 48.0, 12.0, 0.20, 3.5)
+	CombatVfx.spawn_burst(old_pos, Color(0.76, 0.40, 1.0), 12, 90.0, 260.0)
 	global_position = best_pos
+	CombatVfx.spawn_lightning(old_pos, best_pos, Color(0.78, 0.42, 1.0), 0.18)
+	CombatVfx.spawn_ring(best_pos, Color(0.84, 0.50, 1.0), 14.0, 74.0, 0.24, 4.0)
+	CombatVfx.spawn_burst(best_pos, Color(0.88, 0.58, 1.0), 14, 100.0, 290.0)
 	_blink_fx_timer = 0.25
 	SfxSynth.play(&"charge", 0.08, -3.0)
 

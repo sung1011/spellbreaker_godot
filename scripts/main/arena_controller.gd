@@ -38,6 +38,7 @@ var _biome_ray_col: Color = Color(0.28, 0.80, 1.0)
 var _target_biome_ray_col: Color = Color(0.28, 0.80, 1.0)
 var _biome_floor_col: Color = Color(0.36, 0.78, 1.0)
 var _target_biome_floor_col: Color = Color(0.36, 0.78, 1.0)
+var _biome_kind: StringName = &"default"
 var _phase_intensity: float = 0.0
 
 var _current_mode: EncounterMode = EncounterMode.GAUNTLET
@@ -79,6 +80,8 @@ func _ready() -> void:
 	_hud.layer = 10
 	add_child(_hud)
 	_hud.bind_player(_player)
+	_hud.banner_restart_requested.connect(func() -> void: _start_mode(_current_mode))
+	_hud.banner_lobby_requested.connect(_return_to_lobby)
 
 	_pause_overlay = PauseOverlay.new()
 	_pause_overlay.name = "PauseOverlay"
@@ -436,6 +439,10 @@ func _clear_combat_nodes() -> void:
 	for child in _entities_root.get_children():
 		if child != _player:
 			child.queue_free()
+	for child in get_children():
+		if child is FloatingText:
+			child.queue_free()
+	CombatVfx.clear_all()
 
 
 func _start_mode(mode: EncounterMode) -> void:
@@ -531,7 +538,6 @@ func _spawn_elite() -> void:
 	elite.global_position = Vector2(960.0, FLOOR_Y - 38.0)
 	_entities_root.add_child(elite)
 	elite.defeated.connect(_on_enemy_defeated)
-	CombatFeel.spawn_text(Vector2(640.0, 260.0), "精英战：踢断青金条，击晕破紫条!", Color(0.45, 0.94, 1.0), 1.35)
 
 
 func _spawn_major_boss() -> void:
@@ -539,7 +545,6 @@ func _spawn_major_boss() -> void:
 	boss.global_position = Vector2(1010.0, FLOOR_Y - 46.0)
 	_entities_root.add_child(boss)
 	boss.defeated.connect(_on_enemy_defeated)
-	CombatFeel.spawn_text(Vector2(640.0, 260.0), "Boss 1：虚空织法者·艾尔德", Color(0.86, 0.52, 1.0), 1.45)
 
 
 func _spawn_vaelk_boss() -> void:
@@ -548,7 +553,6 @@ func _spawn_vaelk_boss() -> void:
 	vaelk.global_position = Vector2(960.0, FLOOR_Y - 46.0)
 	_entities_root.add_child(vaelk)
 	vaelk.defeated.connect(_on_enemy_defeated)
-	CombatFeel.spawn_text(Vector2(640.0, 260.0), "Boss 2：大裁判官·瓦尔克（引冲锋撞立柱!）", Color(1.0, 0.86, 0.35), 1.45)
 
 
 func _spawn_ragg_boss() -> void:
@@ -557,7 +561,6 @@ func _spawn_ragg_boss() -> void:
 	ragg.global_position = Vector2(980.0, FLOOR_Y - 46.0)
 	_entities_root.add_child(ragg)
 	ragg.defeated.connect(_on_enemy_defeated)
-	CombatFeel.spawn_text(Vector2(640.0, 260.0), "Boss 3：炎魔唤法者·拉格（拉断连线 + 踢新星!）", Color(1.0, 0.46, 0.18), 1.45)
 
 
 func _spawn_twins_boss() -> void:
@@ -566,7 +569,6 @@ func _spawn_twins_boss() -> void:
 	twins.global_position = Vector2(1020.0, FLOOR_Y - 44.0)
 	_entities_root.add_child(twins)
 	twins.defeated.connect(_on_enemy_defeated)
-	CombatFeel.spawn_text(Vector2(640.0, 260.0), "Boss 4：双子魔导·索尔 & 露娜（共享血池双线断法!）", Color(0.95, 0.60, 1.0), 1.45)
 
 
 func _spawn_archon_boss() -> void:
@@ -575,7 +577,6 @@ func _spawn_archon_boss() -> void:
 	archon.global_position = Vector2(1030.0, FLOOR_Y - 48.0)
 	_entities_root.add_child(archon)
 	archon.defeated.connect(_on_enemy_defeated)
-	CombatFeel.spawn_text(Vector2(640.0, 260.0), "Boss 5：大断法审判长·奥术奇点（镜像 + 光墙 + P3 狂暴!）", Color(0.45, 0.94, 1.0), 1.45)
 
 
 func _on_enemy_defeated(enemy: EnemyBase) -> void:
@@ -694,30 +695,54 @@ func _on_boss_registered_biome(boss: Node2D) -> void:
 	if boss is EnemyBase:
 		_active_boss = boss as EnemyBase
 	_phase_intensity = 0.0
+	var boss_sub := "ARCANE SANCTUM GUARDIAN"
 	if boss is VoidWeaverBoss:
+		_biome_kind = &"void"
+		boss_sub = "VOID WEAVER  //  高台双线断法试炼"
 		_target_biome_tint = Color(1.02, 0.86, 1.18)
 		_target_biome_ray_col = Color(0.76, 0.36, 1.0)
 		_target_biome_floor_col = Color(0.80, 0.44, 1.0)
 	elif boss is InquisitorVaelkBoss:
+		_biome_kind = &"vaelk"
+		boss_sub = "HIGH INQUISITOR  //  圣枪撞柱与双控裁决"
 		_target_biome_tint = Color(1.12, 0.94, 0.84)
 		_target_biome_ray_col = Color(1.0, 0.78, 0.28)
 		_target_biome_floor_col = Color(1.0, 0.68, 0.28)
 	elif boss is FlamecallerRaggBoss:
+		_biome_kind = &"ragg"
+		boss_sub = "FLAMECALLER  //  灼热连线与熔核火环"
 		_target_biome_tint = Color(1.18, 0.86, 0.74)
 		_target_biome_ray_col = Color(1.0, 0.44, 0.16)
 		_target_biome_floor_col = Color(1.0, 0.52, 0.20)
 	elif boss is TwinArcanistsBoss:
+		_biome_kind = &"twins"
+		boss_sub = "TWIN ARCANISTS  //  日月共享血池与同步读条"
 		_target_biome_tint = Color(1.04, 0.98, 1.06)
 		_target_biome_ray_col = Color(1.0, 0.84, 0.38)
 		_target_biome_floor_col = Color(0.38, 0.86, 1.0)
 	elif boss is ArchonSingularityBoss:
+		_biome_kind = &"archon"
+		boss_sub = "ARCHON OF SINGULARITY  //  终极三阶段奇点裁决"
 		_target_biome_tint = Color(0.86, 0.98, 1.16)
 		_target_biome_ray_col = Color(0.28, 0.92, 1.0)
 		_target_biome_floor_col = Color(0.36, 0.92, 1.0)
 	else:
+		_biome_kind = &"default"
 		_target_biome_tint = Color(0.92, 0.97, 1.06)
 		_target_biome_ray_col = Color(0.28, 0.80, 1.0)
 		_target_biome_floor_col = Color(0.36, 0.78, 1.0)
+
+	# Switch BGM scale/theme to match active Boss
+	if BgmSynth.has_method("set_boss_theme"):
+		BgmSynth.set_boss_theme(_biome_kind)
+
+	# Cinematic Boss Entrance: sky-piercing light pillar + cathedral brass horn + non-blocking Title Ribbon!
+	if _active_boss != null and is_instance_valid(_active_boss):
+		CombatVfx.spawn_boss_phase_burst(_active_boss.global_position, _target_biome_ray_col)
+		SfxSynth.play(&"boss_intro", 0.02, 0.5)
+		CombatFeel.shake(6.5, 0.24)
+		if _hud != null and _hud.has_method("show_cinematic_ribbon"):
+			_hud.show_cinematic_ribbon(_active_boss.display_name, boss_sub, _target_biome_ray_col, 2.0)
 
 
 func _on_boss_unregistered_biome(boss: Node2D) -> void:
@@ -731,12 +756,16 @@ func _on_arena_phase_changed(new_phase: int) -> void:
 		_phase_intensity = clampf(float(new_phase - 1) * 0.55, 0.5, 1.0)
 		if _active_boss != null and is_instance_valid(_active_boss):
 			CombatVfx.spawn_boss_phase_burst(_active_boss.global_position, _target_biome_ray_col)
+			if _hud != null and _hud.has_method("show_cinematic_ribbon"):
+				var p_title := "PHASE %d  //  机制升级" % new_phase
+				var p_sub := "高台浮空阵展开 · 压迫升级" if new_phase == 2 else "终极狂暴阶段 · 全力断法与破防!"
+				_hud.show_cinematic_ribbon(p_title, p_sub, _target_biome_ray_col, 1.65)
 		CombatFeel.chroma_pulse(0.015, 0.32)
 
 
 func _on_player_died() -> void:
 	CombatFeel.chroma_pulse(0.018, 0.38)
-	_hud.show_banner("你已阵亡", "按 R 重开 / Tab 切难度（观察红条躲避、冲锋踢青金条、击晕断紫条）")
+	_hud.show_banner("你已阵亡", "点击下方按钮或按 R 重开 / Tab 切难度")
 
 
 func _on_floating_text_requested(world_pos: Vector2, text: String, color: Color, scale_mult: float) -> void:
@@ -779,7 +808,10 @@ func _draw() -> void:
 	# 1. High-craft Gothic-Arcane Sanctum Cathedral backdrop aligned to FLOOR_Y
 	draw_texture_rect(TEX_ARENA_BG, Rect2(0.0, 0.0, ARENA_W, ARENA_H), false)
 
-	# 2. Volumetric Gothic Rose-Window God Rays tinted dynamically to active Boss Biome!
+	# 2. Bespoke Boss-Specific Cathedral Stage Set-Pieces (makes every Boss arena unmistakable!)
+	_draw_boss_stage_props()
+
+	# 3. Volumetric Gothic Rose-Window God Rays tinted dynamically to active Boss Biome!
 	var ray_pulse := 0.72 + 0.28 * sin(_env_time * 1.55)
 	var ray_a := (0.048 + 0.028 * _phase_intensity) * ray_pulse
 	var rc := _biome_ray_col
@@ -795,10 +827,10 @@ func _draw() -> void:
 	draw_circle(Vector2(640.0, 325.0), 158.0, Color(rc.r, rc.g, rc.b, 0.055 + 0.035 * ray_pulse))
 	draw_circle(Vector2(640.0, 325.0), 84.0, Color(rc.r, rc.g, rc.b, 0.045 * ray_pulse))
 
-	# 3. Soft atmospheric floor bounce mist & Boss biome reflection strip
+	# 4. Soft atmospheric floor bounce mist & Boss biome reflection strip
 	draw_rect(Rect2(32.0, FLOOR_Y - 40.0, ARENA_W - 64.0, 40.0), Color(rc.r * 0.45, rc.g * 0.45, rc.b * 0.52, 0.13 + 0.05 * _phase_intensity))
 
-	# 4. Drifting luminous mana motes & embers tinted by Boss Biome
+	# 5. Drifting luminous mana motes & embers tinted by Boss Biome
 	for mote: Dictionary in _ambient_motes:
 		var mp: Vector2 = mote["pos"]
 		var mr: float = mote["r"]
@@ -807,26 +839,125 @@ func _draw() -> void:
 		draw_circle(mp, mr * 2.5, Color(mc.r, mc.g, mc.b, 0.16 * tw))
 		draw_circle(mp, mr, Color(mc.r, mc.g, mc.b, 0.72 * tw))
 
-	# 5. Subtle obsidian cathedral pillar framing at edges
+	# 6. Subtle obsidian cathedral pillar framing at edges
 	draw_rect(Rect2(0.0, 0.0, 32.0, ARENA_H), Color(0.03, 0.04, 0.08, 0.88))
 	draw_line(Vector2(32.0, 0.0), Vector2(32.0, FLOOR_Y), Color(_biome_floor_col.r, _biome_floor_col.g, _biome_floor_col.b, 0.48), 2.0)
 	draw_rect(Rect2(ARENA_W - 32.0, 0.0, 32.0, ARENA_H), Color(0.03, 0.04, 0.08, 0.88))
 	draw_line(Vector2(ARENA_W - 32.0, 0.0), Vector2(ARENA_W - 32.0, FLOOR_Y), Color(_biome_floor_col.r, _biome_floor_col.g, _biome_floor_col.b, 0.48), 2.0)
 
-	# 6. Crisp luminous combat deck line + subtle pulsing stone runes
+	# 7. Crisp luminous combat deck line + subtle pulsing stone runes
 	draw_line(Vector2(32.0, FLOOR_Y), Vector2(ARENA_W - 32.0, FLOOR_Y), Color(_biome_floor_col.r, _biome_floor_col.g, _biome_floor_col.b, 0.65), 2.2)
 	var rune_a := 0.22 + 0.16 * sin(_env_time * 2.6)
 	for rx in range(110, 1200, 140):
 		var fx := float(rx)
 		draw_line(Vector2(fx - 14.0, FLOOR_Y + 6.0), Vector2(fx + 14.0, FLOOR_Y + 6.0), Color(_biome_floor_col.r, _biome_floor_col.g, _biome_floor_col.b, rune_a), 2.0)
 
-	# 7. Sculpted hovering mid one-way platform
+	# 8. Sculpted hovering mid one-way platform
 	_draw_platform_visual(Vector2(640.0, 505.0), Vector2(240.0, 68.0), TEX_PLAT_MID, _biome_floor_col)
 
-	# 8. Phase 2 glowing floating platforms
+	# 9. Phase 2 glowing floating platforms
 	if _p2_platforms_active:
 		_draw_platform_visual(Vector2(310.0, 448.0), Vector2(230.0, 68.0), TEX_PLAT_P2, Color(0.84, 0.44, 1.0))
 		_draw_platform_visual(Vector2(970.0, 448.0), Vector2(230.0, 68.0), TEX_PLAT_P2, Color(0.84, 0.44, 1.0))
+
+
+func _draw_boss_stage_props() -> void:
+	var pulse := 0.5 + 0.5 * sin(_env_time * 2.4)
+	match _biome_kind:
+		&"void":
+			# Tall vertical eldritch Void Tears with jagged obsidian cores & orbiting violet runes
+			for rx: float in [235.0, 1045.0]:
+				var c := Vector2(rx, 248.0 + sin(_env_time * 1.6 + rx) * 7.0)
+				for ring_i in range(3):
+					var rr := 66.0 - float(ring_i) * 16.0
+					draw_circle(c, rr, Color(0.54, 0.14, 0.92, (0.045 + 0.025 * pulse) * float(ring_i + 1)))
+				draw_set_transform(c, 0.0, Vector2(0.46, 1.0))
+				draw_circle(Vector2.ZERO, 52.0, Color(0.03, 0.01, 0.08, 0.82))
+				draw_arc(Vector2.ZERO, 54.0, _env_time * 0.9, _env_time * 0.9 + PI * 1.6, 28, Color(0.84, 0.42, 1.0, 0.62), 3.0)
+				draw_arc(Vector2.ZERO, 38.0, -_env_time * 1.4, -_env_time * 1.4 + PI * 1.35, 22, Color(1.0, 0.38, 0.78, 0.65), 2.2)
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+				var crack := PackedVector2Array([
+					c + Vector2(0.0, -48.0), c + Vector2(-4.0, -18.0),
+					c + Vector2(5.0, 6.0), c + Vector2(-3.0, 28.0), c + Vector2(0.0, 48.0),
+				])
+				draw_polyline(crack, Color(0.95, 0.80, 1.0, 0.85), 2.8, true)
+				for k in range(3):
+					var ang: float = _env_time * 1.25 + float(k) * (TAU / 3.0) + rx * 0.01
+					var shard := c + Vector2(cos(ang) * 34.0, sin(ang) * 58.0)
+					draw_colored_polygon(PackedVector2Array([shard + Vector2(0.0, -5.0), shard + Vector2(3.5, 0.0), shard + Vector2(0.0, 5.0), shard + Vector2(-3.5, 0.0)]), Color(0.90, 0.56, 1.0, 0.78))
+		&"vaelk":
+			# Twin crimson-gold cathedral banners flanking the rose window
+			for bx: float in [365.0, 915.0]:
+				var sway := sin(_env_time * 1.9 + bx * 0.01) * 4.0
+				var banner := PackedVector2Array([
+					Vector2(bx - 24.0, 130.0), Vector2(bx + 24.0, 130.0),
+					Vector2(bx + 22.0 + sway, 340.0), Vector2(bx + sway, 376.0),
+					Vector2(bx - 22.0 + sway, 340.0),
+				])
+				draw_colored_polygon(banner, Color(0.46, 0.08, 0.14, 0.62))
+				draw_polyline(PackedVector2Array([banner[0], banner[1], banner[2], banner[3], banner[4], banner[0]]), Color(0.98, 0.80, 0.34, 0.65), 2.0, true)
+				draw_line(Vector2(bx, 165.0), Vector2(bx + sway * 0.7, 305.0), Color(1.0, 0.86, 0.38, 0.55), 3.0)
+				draw_line(Vector2(bx - 14.0, 215.0), Vector2(bx + 14.0, 215.0), Color(1.0, 0.86, 0.38, 0.55), 3.0)
+		&"ragg":
+			# Incandescent molten floor fissures + twin floor-anchored gothic iron fire braziers
+			var lava_a := 0.44 + 0.28 * pulse + 0.2 * _phase_intensity
+			for fx: float in [220.0, 490.0, 790.0, 1060.0]:
+				var pts := PackedVector2Array([
+					Vector2(fx - 46.0, FLOOR_Y + 4.0), Vector2(fx - 14.0, FLOOR_Y + 14.0),
+					Vector2(fx + 16.0, FLOOR_Y + 7.0), Vector2(fx + 48.0, FLOOR_Y + 18.0),
+				])
+				draw_polyline(pts, Color(1.0, 0.32, 0.08, lava_a * 0.45), 9.0, true)
+				draw_polyline(pts, Color(1.0, 0.58, 0.14, lava_a * 0.88), 4.0, true)
+				draw_polyline(pts, Color(1.0, 0.94, 0.64, lava_a * 0.85), 1.5, true)
+			for bx: float in [148.0, 1132.0]:
+				var bowl := Vector2(bx, FLOOR_Y - 78.0)
+				var flick: float = sin(_env_time * 10.5 + bx * 0.07) * 4.0
+				# Soft multi-ring fire glow (zero hard edge)
+				for gi in range(4):
+					var gr := 78.0 - float(gi) * 16.0 + pulse * 4.0
+					draw_circle(bowl + Vector2(0.0, -24.0), gr, Color(1.0, 0.38, 0.10, 0.032 * float(gi + 1)))
+				# Animated flame tongues
+				var flame_outer := PackedVector2Array([
+					bowl + Vector2(-18.0, -6.0), bowl + Vector2(-10.0, -34.0 + flick),
+					bowl + Vector2(0.0, -52.0 - flick), bowl + Vector2(11.0, -32.0 + flick * 0.6),
+					bowl + Vector2(18.0, -6.0),
+				])
+				var flame_core := PackedVector2Array([
+					bowl + Vector2(-9.0, -6.0), bowl + Vector2(-3.0, -24.0 - flick * 0.5),
+					bowl + Vector2(2.0, -32.0 + flick * 0.4), bowl + Vector2(9.0, -6.0),
+				])
+				draw_colored_polygon(flame_outer, Color(1.0, 0.48, 0.12, 0.78))
+				draw_colored_polygon(flame_core, Color(1.0, 0.94, 0.58, 0.90))
+				# Sculpted obsidian-iron pedestal anchored firmly onto FLOOR_Y
+				draw_rect(Rect2(bx - 16.0, FLOOR_Y - 12.0, 32.0, 12.0), Color(0.11, 0.10, 0.14, 0.96))
+				draw_rect(Rect2(bx - 7.0, FLOOR_Y - 68.0, 14.0, 56.0), Color(0.13, 0.11, 0.16, 0.96))
+				draw_line(Vector2(bx - 5.0, FLOOR_Y - 66.0), Vector2(bx - 5.0, FLOOR_Y - 12.0), Color(1.0, 0.54, 0.22, 0.32), 1.5)
+				var basin := PackedVector2Array([
+					bowl + Vector2(-26.0, -8.0), bowl + Vector2(26.0, -8.0),
+					bowl + Vector2(16.0, 12.0), bowl + Vector2(-16.0, 12.0),
+				])
+				draw_colored_polygon(basin, Color(0.14, 0.12, 0.16, 0.96))
+				draw_polyline(PackedVector2Array([basin[0], basin[1], basin[2], basin[3], basin[0]]), Color(1.0, 0.62, 0.24, 0.55), 1.6, true)
+		&"twins":
+			# Solar-Lunar Eclipse Astrolabe framing the stained-glass rose window
+			var center := Vector2(640.0, 325.0)
+			draw_arc(center, 184.0, PI * 0.5, PI * 1.5, 36, Color(1.0, 0.82, 0.28, 0.32 + 0.12 * pulse), 3.0)
+			draw_arc(center, 184.0, -PI * 0.5, PI * 0.5, 36, Color(0.32, 0.88, 1.0, 0.32 + 0.12 * pulse), 3.0)
+			for k in range(6):
+				var ang := PI * 0.65 + float(k) * (PI * 0.7 / 5.0)
+				draw_line(center + Vector2.from_angle(ang) * 188.0, center + Vector2.from_angle(ang) * 214.0, Color(1.0, 0.84, 0.32, 0.30), 2.2)
+		&"archon":
+			# Rotating Celestial Singularity Orrery (3 concentric golden-cyan astrolabe rings!)
+			var center := Vector2(640.0, 325.0)
+			var spd := 1.0 + _phase_intensity * 1.4
+			draw_arc(center, 196.0, _env_time * 0.45 * spd, _env_time * 0.45 * spd + PI * 1.65, 48, Color(0.32, 0.92, 1.0, 0.28 + 0.12 * pulse), 2.5)
+			draw_arc(center, 168.0, -_env_time * 0.7 * spd, -_env_time * 0.7 * spd + PI * 1.4, 42, Color(1.0, 0.86, 0.36, 0.32), 2.0)
+			draw_arc(center, 224.0, _env_time * 0.28 * spd + 1.0, _env_time * 0.28 * spd + PI * 1.25, 48, Color(0.76, 0.42, 1.0, 0.22 + 0.12 * _phase_intensity), 2.0)
+			for k in range(4):
+				var a := _env_time * 0.45 * spd + float(k) * (PI * 0.5)
+				var orb := center + Vector2.from_angle(a) * 196.0
+				draw_circle(orb, 6.0, Color(0.45, 0.96, 1.0, 0.65))
+				draw_circle(orb, 2.5, Color.WHITE)
 
 
 func _draw_platform_visual(center: Vector2, draw_size: Vector2, tex: Texture2D, glow_col: Color) -> void:

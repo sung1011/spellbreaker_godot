@@ -122,6 +122,10 @@ func _enter_phase_two() -> void:
 	_action_timer = 1.05
 	SfxSynth.play(&"stagger_break", 0.02, 2.2)
 	CombatFeel.shake(12.0, 0.36)
+	CombatFeel.chroma_pulse(0.017, 0.30)
+	CombatVfx.spawn_boss_phase_burst(global_position, Color(1.0, 0.84, 0.32))
+	if luna != null and is_instance_valid(luna):
+		CombatVfx.spawn_boss_phase_burst(luna.global_position, Color(0.76, 0.44, 1.0))
 	CombatFeel.spawn_text(Vector2(640.0, 240.0), "PHASE 2: 日月共振! (索尔踢断 + 露娜击晕!)", Color(0.98, 0.65, 1.0), 1.55)
 	GameEvents.arena_phase_changed.emit(3)
 
@@ -170,10 +174,14 @@ func _execute_next_pattern() -> void:
 func _reposition_twins() -> void:
 	var player := _get_player()
 	var sol_target: Vector2 = SOL_ANCHORS[0] if (player != null and player.global_position.x > 640.0) else SOL_ANCHORS[2]
+	CombatVfx.spawn_burst(global_position, Color(1.0, 0.84, 0.28), 10, 80.0, 240.0)
 	global_position = sol_target
+	CombatVfx.spawn_ring(sol_target, Color(1.0, 0.86, 0.34), 14.0, 68.0, 0.22, 3.5)
 	if luna != null and is_instance_valid(luna):
 		var luna_target: Vector2 = LUNA_ANCHORS[1] if sol_target.x < 640.0 else LUNA_ANCHORS[0]
+		CombatVfx.spawn_burst(luna.global_position, Color(0.76, 0.42, 1.0), 10, 80.0, 240.0)
 		luna.set_anchor(luna_target)
+		CombatVfx.spawn_ring(luna_target, Color(0.78, 0.48, 1.0), 14.0, 68.0, 0.22, 3.5)
 	SfxSynth.play(&"charge", 0.06, -2.0)
 
 
@@ -236,9 +244,16 @@ func _on_died() -> void:
 
 func _draw() -> void:
 	_set_visual_facing(_facing)
-	# Glowing astral link beam connecting Sol & Luna to visually communicate Shared Health Pool
+	# Glowing animated astral link beam connecting Sol & Luna to communicate Shared Health Pool
 	if luna != null and is_instance_valid(luna):
 		var to_luna := luna.global_position - global_position
-		draw_line(Vector2.ZERO, to_luna, Color(0.95, 0.72, 1.0, 0.16), 8.0, true)
-		draw_line(Vector2.ZERO, to_luna, Color(1.0, 0.88, 0.55, 0.45), 2.5, true)
+		draw_line(Vector2.ZERO, to_luna, Color(0.95, 0.72, 1.0, 0.16), 9.0, true)
+		draw_line(Vector2.ZERO, to_luna, Color(1.0, 0.88, 0.55, 0.48), 2.6, true)
+		var now_t := float(Time.get_ticks_msec()) * 0.001
+		for k in range(3):
+			var frac := fmod(now_t * 0.65 + float(k) / 3.0, 1.0)
+			var bead := to_luna * frac
+			var bcol := Color(1.0, 0.88, 0.36).lerp(Color(0.76, 0.44, 1.0), frac)
+			draw_circle(bead, 7.0, Color(bcol.r, bcol.g, bcol.b, 0.28))
+			draw_circle(bead, 3.4, bcol)
 	_draw_status_overlays()

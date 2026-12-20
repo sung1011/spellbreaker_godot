@@ -161,6 +161,7 @@ func _execute_next_pattern() -> void:
 
 
 func _teleport_to_furthest_anchor() -> void:
+	var old_pos := global_position
 	var player := _get_player()
 	var best := ANCHORS[0]
 	var best_dist := -1.0
@@ -169,7 +170,10 @@ func _teleport_to_furthest_anchor() -> void:
 		if d > best_dist:
 			best_dist = d
 			best = pt
+	CombatVfx.spawn_ring(old_pos, Color(0.35, 0.90, 1.0), 52.0, 10.0, 0.22, 3.8)
 	global_position = best
+	CombatVfx.spawn_lightning(old_pos, best, Color(0.42, 0.94, 1.0), 0.18)
+	CombatVfx.spawn_ring(best, Color(1.0, 0.88, 0.34), 14.0, 82.0, 0.26, 4.2)
 	CombatVfx.spawn_hit_sparks(global_position, Color(0.55, 0.92, 1.0))
 
 
@@ -261,17 +265,22 @@ func _on_health_changed(current_hp: float, max_hp_val: float) -> void:
 		GameEvents.arena_phase_changed.emit(2)
 		CombatFeel.shake(12.0, 0.32)
 		CombatFeel.zoom_punch(0.055, 0.30)
+		CombatFeel.chroma_pulse(0.017, 0.30)
+		CombatVfx.spawn_boss_phase_burst(global_position, Color(0.45, 0.78, 1.0))
 		CombatFeel.spawn_text(Vector2(640.0, 200.0), "P2 律法联动：符文塔 + 双镜像同步降临!", Color(0.75, 0.48, 1.0), 1.45)
 		_spawn_mirror_wave(2)
 		_spawn_soak_tower()
 	elif phase == 2 and ratio <= 0.30:
 		phase = 3
 		BgmSynth.set_intensity(3)
+		GameEvents.arena_phase_changed.emit(3)
 		var is_mythic := CombatStats.difficulty_tier == DifficultyConfig.Tier.MYTHIC
 		enrage_timer = 20.0 if is_mythic else 25.0
 		cast_bar.speed_scale *= 1.18
 		CombatFeel.shake(14.0, 0.38)
 		CombatFeel.zoom_punch(0.07, 0.36)
+		CombatFeel.chroma_pulse(0.020, 0.36)
+		CombatVfx.spawn_boss_phase_burst(global_position, Color(1.0, 0.28, 0.48))
 		CombatFeel.screen_flash(Color(1.0, 0.28, 0.45, 0.32), 0.35)
 		CombatFeel.spawn_text(Vector2(640.0, 195.0), "P3 奇点坍缩！%.0fs 软狂暴倒计时!" % enrage_timer, Color(1.0, 0.32, 0.46), 1.55)
 		if is_mythic:
@@ -282,6 +291,8 @@ func _trigger_soft_enrage() -> void:
 	enrage_triggered = true
 	cast_bar.speed_scale *= 1.25
 	CombatFeel.shake(15.0, 0.4)
+	CombatFeel.chroma_pulse(0.022, 0.42)
+	CombatVfx.spawn_boss_phase_burst(global_position, Color(1.0, 0.16, 0.24))
 	CombatFeel.screen_flash(Color(1.0, 0.16, 0.24, 0.42), 0.42)
 	CombatFeel.spawn_text(Vector2(640.0, 210.0), "奇点狂暴! 施法加速 & 伤害 +45%!", Color(1.0, 0.22, 0.30), 1.6)
 

@@ -54,6 +54,10 @@ func _build_default_sounds() -> void:
 	_streams[&"ui_hover"] = _make_ui_tick(0.032, 1180.0, 0.22)
 	_streams[&"ui_click"] = _make_ui_tick(0.065, 840.0, 0.34)
 	_streams[&"skill_ready"] = _make_chime(0.16, 1046.5, 1567.98, 0.24)
+	_streams[&"perfect_dash"] = _make_perfect_dash_warp()
+	_streams[&"rail_shot"] = _make_rail_cannon()
+	_streams[&"boss_intro"] = _make_boss_intro_horn()
+	_streams[&"grade_stamp"] = _make_grade_stamp()
 
 
 func _make_plasma_shot() -> AudioStreamWAV:
@@ -225,6 +229,80 @@ func _make_ui_tick(duration: float, freq: float, amp: float) -> AudioStreamWAV:
 		var env := pow(1.0 - t, 2.8)
 		var sig := sin(TAU * freq * time_s) * 0.7 + sin(TAU * freq * 1.5 * time_s) * 0.3
 		_write_pcm(data, i, clampf(sig * env * amp, -1.0, 1.0))
+	return _pack_wav(data)
+
+
+func _make_perfect_dash_warp() -> AudioStreamWAV:
+	# Crystalline time-warp shimmer + airy reverse-whoosh snap (Hades / Bayonetta feel)
+	var duration := 0.34
+	var n := int(duration * SAMPLE_RATE)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	var phase := 0.0
+	for i in n:
+		var t := float(i) / float(maxi(1, n - 1))
+		var time_s := float(i) / float(SAMPLE_RATE)
+		var freq := lerpf(320.0, 1480.0, pow(t, 0.55))
+		phase += TAU * freq / float(SAMPLE_RATE)
+		var env := pow(1.0 - t, 1.35) * clampf(t * 22.0, 0.0, 1.0)
+		var bell := (sin(TAU * 1046.5 * time_s) * 0.35 + sin(TAU * 1567.98 * time_s) * 0.25) * pow(1.0 - t, 1.5)
+		var warp := sin(phase) * 0.38 * env
+		_write_pcm(data, i, clampf((warp + bell) * 0.85, -1.0, 1.0))
+	return _pack_wav(data)
+
+
+func _make_rail_cannon() -> AudioStreamWAV:
+	# Mega Man X charged rail-cannon punch: deep sub boom + crackling laser discharge
+	var duration := 0.26
+	var n := int(duration * SAMPLE_RATE)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	var phase := 0.0
+	var sub_p := 0.0
+	for i in n:
+		var t := float(i) / float(maxi(1, n - 1))
+		phase += TAU * lerpf(1850.0, 220.0, pow(t, 0.5)) / float(SAMPLE_RATE)
+		sub_p += TAU * lerpf(165.0, 48.0, pow(t, 0.65)) / float(SAMPLE_RATE)
+		var boom := sin(sub_p) * pow(1.0 - t, 1.7) * 0.64
+		var beam := (sin(phase) * 0.5 + sin(phase * 2.0) * 0.25) * pow(1.0 - t, 1.4) * 0.42
+		var snap := randf_range(-1.0, 1.0) * pow(1.0 - t, 6.0) * 0.45
+		_write_pcm(data, i, clampf((boom + beam + snap) * 0.9, -1.0, 1.0))
+	return _pack_wav(data)
+
+
+func _make_boss_intro_horn() -> AudioStreamWAV:
+	# Deep gothic cathedral brass horn + fifth resonance
+	var duration := 0.78
+	var n := int(duration * SAMPLE_RATE)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	for i in n:
+		var t := float(i) / float(maxi(1, n - 1))
+		var time_s := float(i) / float(SAMPLE_RATE)
+		var attack := clampf(t * 7.0, 0.0, 1.0)
+		var release := pow(maxf(0.0, 1.0 - maxf(0.0, t - 0.35) / 0.65), 1.4)
+		var env := attack * release
+		var root := 73.42 # D2
+		var horn := sin(TAU * root * time_s) * 0.45 + sin(TAU * root * 2.0 * time_s) * 0.32 + sin(TAU * root * 3.0 * time_s) * 0.22 + sin(TAU * root * 4.0 * time_s) * 0.12
+		_write_pcm(data, i, clampf(horn * env * 0.72, -1.0, 1.0))
+	return _pack_wav(data)
+
+
+func _make_grade_stamp() -> AudioStreamWAV:
+	# Heavy tactile slam + resonant triumph ping for S/A/B/C rank stamp!
+	var duration := 0.36
+	var n := int(duration * SAMPLE_RATE)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	var phase := 0.0
+	for i in n:
+		var t := float(i) / float(maxi(1, n - 1))
+		var time_s := float(i) / float(SAMPLE_RATE)
+		phase += TAU * lerpf(160.0, 42.0, pow(t, 0.6)) / float(SAMPLE_RATE)
+		var slam := sin(phase) * pow(1.0 - t, 2.2) * 0.68
+		var grit := randf_range(-1.0, 1.0) * pow(1.0 - t, 7.0) * 0.42
+		var ping := sin(TAU * 1318.5 * time_s) * pow(1.0 - t, 1.4) * 0.22
+		_write_pcm(data, i, clampf(slam + grit + ping, -1.0, 1.0))
 	return _pack_wav(data)
 
 

@@ -42,6 +42,8 @@ var _pulse: float = 0.0
 var _embers: Array[Dictionary] = []
 var _card_hover: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var _last_hover_idx: int = -1
+var _curtain_alpha: float = 1.0
+var _transition_target: String = ""
 
 
 func _ready() -> void:
@@ -50,7 +52,10 @@ func _ready() -> void:
 	_load_portraits()
 	_compute_layout()
 	_init_embers()
+	BgmSynth.set_boss_theme(&"default")
 	BgmSynth.set_intensity(0)
+	_curtain_alpha = 1.0
+	_transition_target = ""
 	queue_redraw()
 
 
@@ -105,6 +110,15 @@ func _compute_layout() -> void:
 
 func _process(delta: float) -> void:
 	_pulse += delta * 3.8
+	if not _transition_target.is_empty():
+		_curtain_alpha = minf(1.0, _curtain_alpha + delta * 5.6)
+		if _curtain_alpha >= 1.0:
+			var target := _transition_target
+			_transition_target = ""
+			get_tree().change_scene_to_file(target)
+			return
+	elif _curtain_alpha > 0.0:
+		_curtain_alpha = maxf(0.0, _curtain_alpha - delta * 3.8)
 	for e: Dictionary in _embers:
 		var p: Vector2 = e["pos"]
 		p.y += float(e["vy"]) * delta
@@ -242,28 +256,38 @@ func _cycle_relic_slot(slot_idx: int) -> void:
 	SfxSynth.play(&"cast_interruptible", 0.04, -3.0)
 
 
+func _begin_transition(scene_path: String) -> void:
+	if not _transition_target.is_empty():
+		return
+	_transition_target = scene_path
+
+
 func launch_tutorial() -> void:
+	if not _transition_target.is_empty():
+		return
 	CombatStats.pending_encounter_mode = ArenaController.EncounterMode.TUTORIAL
 	SaveManager.save_preferences(CombatStats.difficulty_tier, CombatStats.talent_spec)
 	SfxSynth.play(&"interrupt", 0.03, 0.5)
-	get_tree().change_scene_to_file("res://scenes/main/arena.tscn")
+	_begin_transition("res://scenes/main/arena.tscn")
 
 
 func launch_training_room() -> void:
+	if not _transition_target.is_empty():
+		return
 	CombatStats.pending_encounter_mode = ArenaController.EncounterMode.TRAINING_ROOM
 	SaveManager.save_preferences(CombatStats.difficulty_tier, CombatStats.talent_spec)
 	SfxSynth.play(&"charge", 0.03, 1.0)
-	get_tree().change_scene_to_file("res://scenes/main/arena.tscn")
+	_begin_transition("res://scenes/main/arena.tscn")
 
 
 func launch_selected_trial() -> void:
-	if encounters.is_empty():
+	if encounters.is_empty() or not _transition_target.is_empty():
 		return
 	var cfg: EncounterConfig = encounters[selected_encounter_idx]
 	CombatStats.pending_encounter_mode = cfg.mode_id
 	SaveManager.save_preferences(CombatStats.difficulty_tier, CombatStats.talent_spec)
 	SfxSynth.play(&"interrupt", 0.03, 1.0)
-	get_tree().change_scene_to_file("res://scenes/main/arena.tscn")
+	_begin_transition("res://scenes/main/arena.tscn")
 
 
 func _draw_bevel_panel(rect: Rect2, fill_col: Color, border_col: Color, border_w: float = 1.6, corner_accent: bool = false) -> void:
@@ -309,10 +333,10 @@ func _draw() -> void:
 	draw_line(Vector2(56.0, 78.0), Vector2(1224.0, 78.0), Color(1.0, 0.84, 0.36, 0.45), 1.5)
 	draw_line(Vector2(56.0, 78.0), Vector2(460.0, 78.0), Color(0.28, 0.90, 1.0, 0.85), 2.5)
 
-	var title_txt := "PROJECT SPELLBREAKER  //  断法者 v1.1"
+	var title_txt := "PROJECT SPELLBREAKER  //  断法者 v1.2"
 	draw_string(font, Vector2(58.0, 44.0), title_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(0.02, 0.03, 0.06, 0.9))
 	draw_string(font, Vector2(56.0, 42.0), title_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(1.0, 0.90, 0.38))
-	draw_string(font, Vector2(56.0, 66.0), "2D 横版跑轰 × MMO 团本试炼场  ·  5 大 Boss · 2 槽圣物 · 大秘境词缀 · 死亡复盘", HORIZONTAL_ALIGNMENT_LEFT, -1, 11.8, Color(0.76, 0.86, 0.98))
+	draw_string(font, Vector2(56.0, 66.0), "2D 横版跑轰 × MMO 团本试炼场  ·  5 大 Boss · 完美闪避 · 蓄力穿透重炮 · 团本 DBM 警报", HORIZONTAL_ALIGNMENT_LEFT, -1, 11.4, Color(0.76, 0.86, 0.98))
 
 	# Clickable Mythic+ Affix Challenge pill ([V])
 	var has_af := not CombatStats.active_affixes.is_empty()
@@ -460,6 +484,9 @@ func _draw() -> void:
 	draw_string(font, _training_btn_rect.position + Vector2(0.0, 32.0), "训练木桩房  [0]", HORIZONTAL_ALIGNMENT_CENTER, _training_btn_rect.size.x, 14.0, tr_col)
 
 	draw_string(font, Vector2(56.0, 692.0), "1-7 选关  |  Q/E 切圣物  |  Tab 难度  |  B 流派  |  T 教学  |  0 木桩  |  F11 全屏  |  战斗中 Esc 改键与设置", HORIZONTAL_ALIGNMENT_CENTER, 1168.0, 11.0, Color(0.68, 0.78, 0.92))
+
+	if _curtain_alpha > 0.005:
+		draw_rect(Rect2(0.0, 0.0, 1280.0, 720.0), Color(0.015, 0.02, 0.045, clampf(_curtain_alpha, 0.0, 1.0)))
 
 
 func _grade_color(grade: String) -> Color:

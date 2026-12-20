@@ -1,10 +1,14 @@
 class_name CombatHUD
 extends CanvasLayer
-## Immersive Action-RPG Combat HUD (Project Spellbreaker v1.1)
-## - Clean battlefield floor (no permanent debug hotkey bars; press [H] for sleek cheat-sheet overlay)
-## - Sculpted Player cluster with ready-flash skill medallions & low-HP pulse
-## - Ornate Boss Raid Frame with Boss Portrait Medallion, phase diamonds & shimmering cast bar
-## - Minimalist top-right telemetry pill + WarcraftLogs Death Recap / Combat Log banner
+## Immersive Action-RPG Combat HUD (Project Spellbreaker v1.2)
+## - Sculpted Player cluster with ready-flash skill medallions, Overcharged Rail-Shot strip & low-HP pulse
+## - Ornate Boss Raid Frame with Boss Portrait Medallion, phase diamonds & shimmering Master Cast Bar
+## - WoW DBM-style Live Raid Alerts + peripheral directional threat chevrons around player
+## - Cinematic non-blocking Boss Entrance / Phase Shift Ribbons + smooth scene fade-in curtain
+## - Clickable Victory/Death modal with animated S/A/B/C Grade Stamp Slam & WarcraftLogs Recap
+
+signal banner_restart_requested()
+signal banner_lobby_requested()
 
 const PORTRAIT_MAP := {
 	"VoidWeaverBoss": preload("res://assets/portraits/portrait_02_void_weaver.png"),
@@ -21,14 +25,25 @@ var _boss_portrait: Texture2D = null
 var _mode_label: String = "连战试炼"
 var _banner_title: String = ""
 var _banner_sub: String = ""
+var _banner_age: float = 0.0
+var _stamp_played: bool = false
+var _banner_retry_rect: Rect2 = Rect2()
+var _banner_lobby_rect: Rect2 = Rect2()
 var _canvas: Control = null
 
 var _player_hp_trail: float = 1.0
 var _boss_hp_trail: float = 1.0
 var _ui_time: float = 0.0
+var _curtain_alpha: float = 1.0
 var _flash_color: Color = Color.TRANSPARENT
 var _flash_timer: float = 0.0
 var _flash_duration: float = 0.2
+
+var _ribbon_title: String = ""
+var _ribbon_sub: String = ""
+var _ribbon_col: Color = Color(0.32, 0.92, 1.0)
+var _ribbon_timer: float = 0.0
+var _ribbon_duration: float = 1.8
 
 var _prev_kick_ready: bool = true
 var _prev_spell_ready: bool = true
@@ -51,11 +66,34 @@ func _ready() -> void:
 	GameEvents.screen_flash_requested.connect(_on_screen_flash_requested)
 
 
+func _input(event: InputEvent) -> void:
+	if _banner_title.is_empty():
+		return
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var mpos := (event as InputEventMouseButton).position
+		if _banner_retry_rect.has_point(mpos):
+			SfxSynth.play(&"ui_click", 0.02, -2.0)
+			banner_restart_requested.emit()
+			get_viewport().set_input_as_handled()
+		elif _banner_lobby_rect.has_point(mpos):
+			SfxSynth.play(&"ui_click", 0.02, -2.0)
+			banner_lobby_requested.emit()
+			get_viewport().set_input_as_handled()
+
+
 func toggle_help_overlay() -> void:
 	help_overlay_open = not help_overlay_open
 	SfxSynth.play(&"ui_click", 0.02, -4.0)
 	if _canvas != null:
 		_canvas.queue_redraw()
+
+
+func show_cinematic_ribbon(title: String, subtitle: String, accent_col: Color, duration: float = 1.9) -> void:
+	_ribbon_title = title
+	_ribbon_sub = subtitle
+	_ribbon_col = accent_col
+	_ribbon_duration = maxf(0.4, duration)
+	_ribbon_timer = _ribbon_duration
 
 
 func _on_screen_flash_requested(color: Color, duration: float) -> void:
@@ -77,23 +115,39 @@ func set_mode_label(label: String) -> void:
 func show_banner(title: String, subtitle: String) -> void:
 	_banner_title = title
 	_banner_sub = subtitle
+	_banner_age = 0.0
+	_stamp_played = false
 
 
 func clear_banner() -> void:
 	_banner_title = ""
 	_banner_sub = ""
+	_banner_age = 0.0
+	_stamp_played = false
+	_banner_retry_rect = Rect2()
+	_banner_lobby_rect = Rect2()
 
 
 func _process(delta: float) -> void:
 	_ui_time += delta
+	if _curtain_alpha > 0.0:
+		_curtain_alpha = maxf(0.0, _curtain_alpha - delta * 3.1)
 	if _flash_timer > 0.0:
 		_flash_timer = maxf(0.0, _flash_timer - delta)
+	if _ribbon_timer > 0.0:
+		_ribbon_timer = maxf(0.0, _ribbon_timer - delta)
 	if _intro_hint_timer > 0.0:
 		_intro_hint_timer = maxf(0.0, _intro_hint_timer - delta)
 	if _kick_ready_flash > 0.0:
 		_kick_ready_flash = maxf(0.0, _kick_ready_flash - delta * 2.2)
 	if _spell_ready_flash > 0.0:
 		_spell_ready_flash = maxf(0.0, _spell_ready_flash - delta * 2.2)
+
+	if not _banner_title.is_empty():
+		_banner_age += delta
+		if not _stamp_played and _banner_age >= 0.24 and not _banner_title.contains("阵亡"):
+			_stamp_played = true
+			SfxSynth.play(&"grade_stamp", 0.02, 1.5)
 
 	if _player != null and is_instance_valid(_player):
 		var pr := _player.health.get_ratio()
@@ -178,11 +232,16 @@ func _on_canvas_draw() -> void:
 
 	_draw_player_panel(font)
 	_draw_boss_panel(font)
-	_draw_minimal_telemetry(font)
+	_draw_minimal_telemetry_and_dbm(font)
+	_draw_cinematic_ribbon(font)
 	_draw_transient_footer_hints(font)
 	if help_overlay_open:
 		_draw_help_overlay(font)
 	_draw_center_banner(font)
+
+	# Smooth scene transition curtain
+	if _curtain_alpha > 0.005:
+		_canvas.draw_rect(Rect2(0.0, 0.0, 1280.0, 720.0), Color(0.02, 0.03, 0.07, _curtain_alpha))
 
 
 func _draw_player_panel(font: Font) -> void:
@@ -247,7 +306,6 @@ func _draw_player_panel(font: Font) -> void:
 
 		_canvas.draw_string(font, box.position + Vector2(6.0, 17.0), s["name"], HORIZONTAL_ALIGNMENT_LEFT, box.size.x - 18.0, 10.8, Color.WHITE if ready else Color(0.60, 0.65, 0.74))
 
-		# Charge pips inside Charge medallion
 		var pips: Array = s["pips"]
 		if pips.size() == 2:
 			var cur_c: int = pips[0]
@@ -262,7 +320,20 @@ func _draw_player_panel(font: Font) -> void:
 		var sub_col := col if ready else Color(1.0, 0.74, 0.36)
 		_canvas.draw_string(font, box.position + Vector2(0.0, 42.5), sub_txt, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 10.2, sub_col)
 
-	# Sleek compact Loadout micro-tag (Talent + Relics in 1 refined translucent bar)
+	# Sleek Overcharged Rail-Shot micro-gauge (fills over 7 shots or lights golden when primed!)
+	var oc_rect := Rect2(base + Vector2(0.0, 84.0), Vector2(236.0, 16.0))
+	var oc_ready := _player.overcharge_ready
+	var oc_col := Color(1.0, 0.88, 0.30) if oc_ready else Color(0.28, 0.86, 1.0)
+	_canvas.draw_rect(oc_rect, Color(0.04, 0.06, 0.12, 0.88))
+	var oc_frac := 1.0 if oc_ready else (float(_player._shot_combo_count) / 7.0)
+	_canvas.draw_rect(Rect2(oc_rect.position, Vector2(oc_rect.size.x * oc_frac, oc_rect.size.y)), Color(oc_col.r, oc_col.g, oc_col.b, 0.94 if oc_ready else 0.56))
+	if oc_ready:
+		_canvas.draw_rect(Rect2(oc_rect.position, Vector2(oc_rect.size.x, 4.0)), Color(1.0, 1.0, 1.0, 0.34))
+	_canvas.draw_rect(oc_rect, Color(oc_col.r, oc_col.g, oc_col.b, 0.92 if oc_ready else 0.48), false, 1.3)
+	var oc_txt := "★ 穿透蓄力重炮就绪 [J/左键]" if oc_ready else "蓄力重炮  %d / 7" % _player._shot_combo_count
+	_canvas.draw_string(font, oc_rect.position + Vector2(6.0, 12.2), oc_txt, HORIZONTAL_ALIGNMENT_LEFT, 224.0, 10.0, Color(0.04, 0.05, 0.10) if oc_ready else Color(0.80, 0.90, 1.0))
+
+	# Sleek compact Loadout micro-tag (Talent + Relics)
 	var talent := CombatStats.get_talent_profile()
 	var t_col: Color = talent["color"]
 	var relics := CombatStats.get_equipped_relic_data()
@@ -270,11 +341,11 @@ func _draw_player_panel(font: Font) -> void:
 	for r: RelicData in relics:
 		r_names.append(r.short_name)
 	var loadout_txt := "%s" % talent["short"] + ((" · " + "+".join(r_names)) if not r_names.is_empty() else "")
-	var l_rect := Rect2(base + Vector2(0.0, 86.0), Vector2(236.0, 20.0))
-	_draw_glass_panel(l_rect, Color(t_col.r, t_col.g, t_col.b, 0.55), 1.0, false, 0.72)
-	_canvas.draw_string(font, l_rect.position + Vector2(7.0, 14.0), loadout_txt, HORIZONTAL_ALIGNMENT_LEFT, 222.0, 9.8, Color(0.84, 0.90, 0.98))
+	var l_rect := Rect2(base + Vector2(0.0, 105.0), Vector2(236.0, 19.0))
+	_draw_glass_panel(l_rect, Color(t_col.r, t_col.g, t_col.b, 0.50), 1.0, false, 0.72)
+	_canvas.draw_string(font, l_rect.position + Vector2(7.0, 13.5), loadout_txt, HORIZONTAL_ALIGNMENT_LEFT, 222.0, 9.5, Color(0.84, 0.90, 0.98))
 
-	var next_y := 112.0
+	var next_y := 129.0
 	var buff_rem: float = cds["buff_rem"]
 	if buff_rem > 0.0:
 		var b_rect := Rect2(base + Vector2(0.0, next_y), Vector2(236.0, 18.0))
@@ -299,7 +370,6 @@ func _draw_boss_panel(font: Font) -> void:
 	var start_x := (1280.0 - bar_w) * 0.5 + 18.0
 	var hp_rect := Rect2(start_x, 30.0, bar_w, 20.0)
 
-	# Sculpted Boss Portrait Medallion nestled on left of Boss Raid Frame
 	if _boss_portrait != null:
 		var med_rect := Rect2(start_x - 54.0, 16.0, 46.0, 46.0)
 		_draw_glass_panel(med_rect.grow(2.0), Color(0.95, 0.78, 0.40, 0.92), 1.8, true)
@@ -328,7 +398,6 @@ func _draw_boss_panel(font: Font) -> void:
 		])
 		_canvas.draw_colored_polygon(dia, Color(1.0, 0.92, 0.55))
 
-	# Stagger poise bar cleanly integrated underneath HP bar
 	var st_rect := Rect2(start_x + 12.0, 56.0, bar_w - 24.0, 8.0)
 	_canvas.draw_rect(st_rect.grow(1.5), Color(0.03, 0.05, 0.10, 0.92))
 	if _boss.stagger.is_staggered:
@@ -377,7 +446,6 @@ func _draw_boss_master_cast_bar(font: Font, x: float, y: float, w: float) -> voi
 	_canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x * progress, rect.size.y)), fill_col)
 	_canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x * progress, 7.0)), Color(1.0, 1.0, 1.0, 0.28))
 
-	# Highlighted Last-Second Sweet-Spot zone shimmer
 	if (sp.interruptible or sp.requires_stun_to_interrupt) and sp.cast_time > sp.last_second_window:
 		var marker_frac := clampf(sp.last_second_window / maxf(0.05, sp.cast_time), 0.0, 1.0)
 		var marker_ratio := marker_frac if sp.is_channel else (1.0 - marker_frac)
@@ -397,8 +465,8 @@ func _draw_boss_master_cast_bar(font: Font, x: float, y: float, w: float) -> voi
 	_canvas.draw_string(font, rect.position + Vector2(0.0, 16.5), "%.1fs  " % rem, HORIZONTAL_ALIGNMENT_RIGHT, rect.size.x, 12.2, Color.WHITE)
 
 
-func _draw_minimal_telemetry(font: Font) -> void:
-	# Sleek whisper-quiet commercial Action-RPG top-right status strip (zero clutter!)
+func _draw_minimal_telemetry_and_dbm(font: Font) -> void:
+	# Sleek whisper-quiet commercial Action-RPG top-right status strip
 	var diff := CombatStats.get_difficulty_profile()
 	var stats := CombatStats.get_summary()
 	var pill := Rect2(972.0, 18.0, 286.0, 34.0)
@@ -412,11 +480,81 @@ func _draw_minimal_telemetry(font: Font) -> void:
 	_canvas.draw_string(font, pill.position + Vector2(64.0, 21.5), "%s  ·  DPS %.0f" % [time_str, stats["dps"]], HORIZONTAL_ALIGNMENT_LEFT, 152.0, 11.5, Color(0.84, 0.92, 1.0))
 	_canvas.draw_string(font, pill.position + Vector2(204.0, 21.5), "[H] 键位", HORIZONTAL_ALIGNMENT_RIGHT, 72.0, 10.2, Color(0.62, 0.76, 0.94))
 
-	# Compact Mythic+ Affixes badge (only shown when affixes are active)
+	var dbm_y := 58.0
 	if not CombatStats.active_affixes.is_empty():
-		var af_panel := Rect2(972.0, 58.0, 286.0, 22.0)
+		var af_panel := Rect2(972.0, dbm_y, 286.0, 22.0)
 		_draw_glass_panel(af_panel, Color(1.0, 0.56, 0.22, 0.85), 1.2, false, 0.82)
 		_canvas.draw_string(font, af_panel.position + Vector2(9.0, 15.0), "词缀: %s" % AffixConfig.format_affix_names(CombatStats.active_affixes), HORIZONTAL_ALIGNMENT_LEFT, 268.0, 10.2, Color(1.0, 0.80, 0.38))
+		dbm_y += 26.0
+
+	# WoW DBM Live Raid Mechanics Tracker (auto-detects active Towers, Tethers & Add Casters!)
+	var alerts: Array[Dictionary] = []
+	var tree := get_tree()
+	if tree != null:
+		for t_node in tree.get_nodes_in_group("soak_towers"):
+			if is_instance_valid(t_node) and t_node is SoakTower:
+				var tw := t_node as SoakTower
+				var rem := maxf(0.0, tw.duration - tw.elapsed)
+				alerts.append({"txt": "◆ 踩圈符文塔  %.1fs" % rem, "frac": clampf(rem / maxf(0.1, tw.duration), 0.0, 1.0), "col": Color(1.0, 0.80, 0.24), "pos": tw.global_position})
+		for l_node in tree.get_nodes_in_group("tether_links"):
+			if is_instance_valid(l_node) and l_node is TetherLink:
+				var tl := l_node as TetherLink
+				var rem := maxf(0.0, tl.duration - tl.elapsed)
+				alerts.append({"txt": "◆ 拉断能量连线  %.1fs" % rem, "frac": clampf(rem / maxf(0.1, tl.duration), 0.0, 1.0), "col": Color(1.0, 0.46, 0.18), "pos": Vector2.ZERO})
+		for e_node in tree.get_nodes_in_group("enemies"):
+			if is_instance_valid(e_node) and e_node is EnemyBase:
+				var eb := e_node as EnemyBase
+				if not eb.is_main_boss and not eb.health.is_dead and eb.cast_bar != null and eb.cast_bar.is_casting and eb.cast_bar.current_spell != null:
+					var sp := eb.cast_bar.current_spell
+					if sp.interruptible or sp.requires_stun_to_interrupt:
+						var tag := "紫条击晕" if sp.requires_stun_to_interrupt else "青金踢断"
+						var c := Color(0.78, 0.42, 1.0) if sp.requires_stun_to_interrupt else Color(0.28, 0.92, 1.0)
+						var rem := eb.cast_bar.get_remaining_time()
+						alerts.append({"txt": "◆ %s (%s) %.1fs" % [eb.display_name.left(6), tag, rem], "frac": clampf(1.0 - eb.cast_bar.get_progress(), 0.0, 1.0), "col": c, "pos": eb.global_position})
+
+	for idx in range(mini(alerts.size(), 3)):
+		var al: Dictionary = alerts[idx]
+		var col: Color = al["col"]
+		var rect := Rect2(972.0, dbm_y, 286.0, 22.0)
+		_draw_glass_panel(rect, Color(col.r, col.g, col.b, 0.85), 1.2, false, 0.84)
+		_canvas.draw_rect(Rect2(rect.position.x + 1.0, rect.position.y + 1.0, (rect.size.x - 2.0) * float(al["frac"]), rect.size.y - 2.0), Color(col.r, col.g, col.b, 0.22))
+		_canvas.draw_string(font, rect.position + Vector2(9.0, 15.0), str(al["txt"]), HORIZONTAL_ALIGNMENT_LEFT, 268.0, 10.5, col.lightened(0.18))
+		dbm_y += 26.0
+
+		# Peripheral directional pointer beside player for urgent off-side mechanic targets
+		var target_p: Vector2 = al["pos"]
+		if target_p != Vector2.ZERO and _player != null and is_instance_valid(_player):
+			var delta_v := target_p - _player.global_position
+			if delta_v.length() > 210.0:
+				var d := delta_v.normalized()
+				var tip := _player.global_position + d * 64.0
+				var perp := Vector2(-d.y, d.x)
+				var pulse_a := 0.55 + 0.45 * sin(_ui_time * 12.0)
+				_canvas.draw_colored_polygon(PackedVector2Array([tip + d * 10.0, tip - d * 5.0 + perp * 6.0, tip - d * 5.0 - perp * 6.0]), Color(col.r, col.g, col.b, pulse_a))
+
+
+func _draw_cinematic_ribbon(font: Font) -> void:
+	if _ribbon_timer <= 0.0 or _ribbon_title.is_empty():
+		return
+	var elapsed := _ribbon_duration - _ribbon_timer
+	var alpha := 1.0
+	if elapsed < 0.25:
+		alpha = elapsed / 0.25
+	elif _ribbon_timer < 0.42:
+		alpha = _ribbon_timer / 0.42
+	alpha = clampf(alpha, 0.0, 1.0)
+	var slide := (1.0 - minf(1.0, elapsed / 0.25)) * 22.0
+
+	var ry := 142.0 + slide
+	var band := Rect2(340.0, ry, 600.0, 62.0)
+	_canvas.draw_rect(band, Color(0.022, 0.032, 0.072, 0.76 * alpha))
+	_canvas.draw_line(Vector2(320.0, ry), Vector2(960.0, ry), Color(_ribbon_col.r, _ribbon_col.g, _ribbon_col.b, 0.88 * alpha), 1.8)
+	_canvas.draw_line(Vector2(360.0, ry + 62.0), Vector2(920.0, ry + 62.0), Color(1.0, 0.88, 0.42, 0.72 * alpha), 1.3)
+	for dx_tip: float in [320.0, 960.0]:
+		var dp := Vector2(dx_tip, ry)
+		_canvas.draw_colored_polygon(PackedVector2Array([dp + Vector2(0.0, -4.0), dp + Vector2(4.0, 0.0), dp + Vector2(0.0, 4.0), dp + Vector2(-4.0, 0.0)]), Color(_ribbon_col.r, _ribbon_col.g, _ribbon_col.b, 0.92 * alpha))
+	_canvas.draw_string(font, Vector2(340.0, ry + 30.0), _ribbon_title, HORIZONTAL_ALIGNMENT_CENTER, 600.0, 22.0, Color(1.0, 0.94, 0.78, alpha))
+	_canvas.draw_string(font, Vector2(340.0, ry + 51.0), _ribbon_sub, HORIZONTAL_ALIGNMENT_CENTER, 600.0, 11.4, Color(_ribbon_col.r, _ribbon_col.g, _ribbon_col.b, 0.96 * alpha))
 
 
 func _draw_transient_footer_hints(font: Font) -> void:
@@ -435,8 +573,8 @@ func _draw_transient_footer_hints(font: Font) -> void:
 
 
 func _draw_help_overlay(font: Font) -> void:
-	var box := Rect2(310.0, 180.0, 660.0, 310.0)
-	_draw_glass_panel(box, Color(0.36, 0.86, 1.0, 0.92), 2.0, true, 0.94)
+	var box := Rect2(300.0, 162.0, 680.0, 350.0)
+	_draw_glass_panel(box, Color(0.36, 0.86, 1.0, 0.92), 2.0, true, 0.95)
 	_canvas.draw_string(font, box.position + Vector2(0.0, 34.0), "战斗操作与三色打断速查  //  [H] 关闭", HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 17.0, Color(1.0, 0.90, 0.38))
 	_canvas.draw_line(box.position + Vector2(28.0, 48.0), box.position + Vector2(box.size.x - 28.0, 48.0), Color(1.0, 0.84, 0.36, 0.45), 1.2)
 
@@ -450,16 +588,17 @@ func _draw_help_overlay(font: Font) -> void:
 
 	var rows := [
 		["移动 / 跳跃 / 快落", "%s / %s  ·  %s 二段跳  ·  空中按 S 快落" % [ml, mr, jmp], Color(0.84, 0.92, 1.0)],
-		["射击 / 冲锋（无敌帧）", "%s / 左键 射击  ·  %s 冲锋（冲锋跳延续动量）" % [sht, chg], Color(0.36, 0.94, 1.0)],
-		["◆ 青金条 → 打断踢", "%s / 右键 突刺踢断（压哨 ≤0.35s 享 +35%% 增伤）" % kik, Color(1.0, 0.88, 0.34)],
+		["射击 & 蓄力穿透重炮", "%s / 左键 连射 7 发、打断或极限闪避自动装填穿透重炮!" % sht, Color(1.0, 0.90, 0.38)],
+		["冲锋 & 极限闪避", "%s 无敌帧穿过红条/弹幕触发极限闪避（慢放+回充能）" % chg, Color(0.36, 0.94, 1.0)],
+		["◆ 青金条 → 打断踢", "%s / 右键 突刺踢断（空中可滞空反冲 · 压哨享+35%%伤）" % kik, Color(1.0, 0.88, 0.34)],
 		["◆ 紫色条 → 击晕打断", "%s 蓄力奥术震荡波（强控硬晕 / 重削韧破防）" % spl, Color(0.82, 0.52, 1.0)],
-		["◆ 红色条 → 不可打断", "利用冲锋无敌帧或跳跃平台躲避主动预警", Color(1.0, 0.36, 0.46)],
-		["快捷功能", "Tab 切难度 · B 切流派 · V 切词缀 · F 瞄准 · R 重开 · Esc 暂停", Color(0.68, 0.78, 0.92)],
+		["◆ 红色条 → 不可打断", "用冲锋极限闪避或跳跃高台规避主动预警" , Color(1.0, 0.36, 0.46)],
+		["快捷功能", "Tab 难度 · B 流派 · V 词缀 · F 瞄准 · R 重开 · Esc 暂停", Color(0.68, 0.78, 0.92)],
 	]
 	for i in range(rows.size()):
 		var ry := box.position.y + 78.0 + float(i) * 36.0
-		_canvas.draw_string(font, Vector2(box.position.x + 32.0, ry), rows[i][0], HORIZONTAL_ALIGNMENT_LEFT, 190.0, 12.2, rows[i][2])
-		_canvas.draw_string(font, Vector2(box.position.x + 226.0, ry), rows[i][1], HORIZONTAL_ALIGNMENT_LEFT, 404.0, 11.8, Color(0.90, 0.94, 1.0))
+		_canvas.draw_string(font, Vector2(box.position.x + 32.0, ry), rows[i][0], HORIZONTAL_ALIGNMENT_LEFT, 195.0, 12.0, rows[i][2])
+		_canvas.draw_string(font, Vector2(box.position.x + 232.0, ry), rows[i][1], HORIZONTAL_ALIGNMENT_LEFT, 420.0, 11.6, Color(0.90, 0.94, 1.0))
 
 
 func _draw_center_banner(font: Font) -> void:
@@ -467,32 +606,57 @@ func _draw_center_banner(font: Font) -> void:
 		return
 	var is_death := _banner_title.contains("阵亡")
 	var recap_lines: Array[String] = CombatStats.get_death_recap(4) if is_death else CombatStats.get_combat_highlights()
-	var box_h := 178.0 + float(recap_lines.size()) * 21.0
-	var box := Rect2(260.0, 176.0, 760.0, box_h)
-	var border_col := Color(1.0, 0.34, 0.44) if is_death else Color(0.35, 0.88, 1.0)
-	_draw_glass_panel(box, border_col, 2.5, true, 0.94)
+	var box_h := 228.0 + float(recap_lines.size()) * 21.0
+	var box := Rect2(260.0, 152.0, 760.0, box_h)
+	var border_col := Color(1.0, 0.34, 0.44) if is_death else Color(0.35, 0.90, 1.0)
+	_canvas.draw_rect(Rect2(0.0, 0.0, 1280.0, 720.0), Color(0.012, 0.018, 0.045, 0.58))
+	_draw_glass_panel(box, border_col, 2.5, true, 0.96)
 	_canvas.draw_string(font, box.position + Vector2(0.0, 42.0), _banner_title, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 25, Color(1.0, 0.44, 0.48) if is_death else Color(1.0, 0.90, 0.38))
-	_canvas.draw_string(font, box.position + Vector2(0.0, 74.0), _banner_sub, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 13.0, Color.WHITE)
+	_canvas.draw_string(font, box.position + Vector2(0.0, 72.0), _banner_sub, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 12.5, Color(0.86, 0.92, 0.98))
 
 	var stats := CombatStats.get_summary()
-	var summary_line := "[%s|%s] 评级[%s] | %.1fs | DPS %.1f | 打断%.0f%%(压哨%d 漏断%d) | 机制:%d | 受击%d" % [
+	var grade_str := str(stats["grade"])
+	var summary_line := "[%s|%s] %.1fs | DPS %.1f | 打断%.0f%%(压哨%d 闪避%d) | 机制:%d | 受击%d" % [
 		stats["difficulty_name"],
 		stats["talent_name"],
-		stats["grade"],
 		stats["elapsed_time"],
 		stats["dps"],
 		stats["interrupt_rate"] * 100.0,
 		stats["last_second_interrupts"],
-		stats["missed_interrupts"],
+		stats["perfect_dashes"],
 		stats["soaks_completed"] + stats["pillar_crashes"] + stats["tethers_broken"],
 		stats["times_damaged"],
 	]
-	_canvas.draw_string(font, box.position + Vector2(0.0, 108.0), summary_line, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 11.2, Color(0.45, 0.94, 1.0))
+	_canvas.draw_string(font, box.position + Vector2(0.0, 106.0), summary_line, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 11.2, Color(0.45, 0.94, 1.0))
 
-	var log_rect := Rect2(box.position.x + 28.0, box.position.y + 126.0, box.size.x - 56.0, box_h - 144.0)
+	# Animated S/A/B/C Ornate Grade Seal top-right on victory!
+	if not is_death and _banner_age >= 0.14:
+		var st_t := clampf((_banner_age - 0.14) / 0.16, 0.0, 1.0)
+		var slam_scale := lerpf(1.9, 1.0, 1.0 - pow(1.0 - st_t, 3.0))
+		var g_col := Color(1.0, 0.88, 0.28) if grade_str == "S" else (Color(0.32, 0.94, 1.0) if grade_str == "A" else Color(0.42, 0.94, 0.64))
+		var sz := 66.0 * slam_scale
+		var med := Rect2(box.end.x - 92.0 - (sz - 66.0) * 0.5, box.position.y + 16.0 - (sz - 66.0) * 0.5, sz, sz)
+		_draw_glass_panel(med, g_col, 2.5, true, 0.96)
+		_canvas.draw_rect(med.grow(-4.0), Color(g_col.r, g_col.g, g_col.b, 0.45), false, 1.0)
+		_canvas.draw_string(font, med.position + Vector2(0.0, 14.0 * slam_scale), "RANK", HORIZONTAL_ALIGNMENT_CENTER, sz, int(roundf(8.5 * slam_scale)), Color(g_col.r, g_col.g, g_col.b, 0.85))
+		_canvas.draw_string(font, med.position + Vector2(0.0, sz * 0.78), grade_str, HORIZONTAL_ALIGNMENT_CENTER, sz, int(roundf(31.0 * slam_scale)), g_col)
+
+	var log_rect := Rect2(box.position.x + 28.0, box.position.y + 124.0, box.size.x - 56.0, box_h - 196.0)
 	_draw_glass_panel(log_rect, Color(border_col.r, border_col.g, border_col.b, 0.60), 1.2)
 	var header_txt := "死因复盘 // DEATH RECAP（最近关键承伤与漏断）" if is_death else "团本战斗复盘 // COMBAT LOG"
 	_canvas.draw_string(font, log_rect.position + Vector2(12.0, 18.0), header_txt, HORIZONTAL_ALIGNMENT_LEFT, log_rect.size.x - 24.0, 11.5, Color(1.0, 0.86, 0.36))
 	for i in range(recap_lines.size()):
 		var l_col := Color(1.0, 0.68, 0.72) if is_death else Color(0.84, 0.92, 1.0)
 		_canvas.draw_string(font, log_rect.position + Vector2(12.0, 40.0 + float(i) * 20.0), recap_lines[i], HORIZONTAL_ALIGNMENT_LEFT, log_rect.size.x - 24.0, 11.2, l_col)
+
+	# Crisp clickable Action Buttons at bottom of Results Modal
+	var mpos := _canvas.get_local_mouse_position()
+	var btn_y := box.end.y - 54.0
+	_banner_retry_rect = Rect2(box.position.x + 120.0, btn_y, 240.0, 38.0)
+	_banner_lobby_rect = Rect2(box.end.x - 360.0, btn_y, 240.0, 38.0)
+	var r_hov := _banner_retry_rect.has_point(mpos)
+	var l_hov := _banner_lobby_rect.has_point(mpos)
+	_draw_glass_panel(_banner_retry_rect, Color(0.32, 0.94, 1.0), 2.0 if r_hov else 1.4, true, 0.94 if r_hov else 0.84)
+	_canvas.draw_string(font, _banner_retry_rect.position + Vector2(0.0, 24.0), "◆ 再战一次  [R]", HORIZONTAL_ALIGNMENT_CENTER, _banner_retry_rect.size.x, 13.0, Color.WHITE)
+	_draw_glass_panel(_banner_lobby_rect, Color(1.0, 0.86, 0.36), 2.0 if l_hov else 1.4, true, 0.94 if l_hov else 0.84)
+	_canvas.draw_string(font, _banner_lobby_rect.position + Vector2(0.0, 24.0), "返回试炼大厅  [Esc]", HORIZONTAL_ALIGNMENT_CENTER, _banner_lobby_rect.size.x, 13.0, Color(1.0, 0.92, 0.52))

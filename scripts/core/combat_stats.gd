@@ -31,6 +31,7 @@ var times_damaged: int = 0
 var soaks_completed: int = 0
 var pillar_crashes: int = 0
 var tethers_broken: int = 0
+var perfect_dashes: int = 0
 var mechanic_failures: int = 0
 var combat_log: Array[Dictionary] = []
 
@@ -66,6 +67,7 @@ func _ready() -> void:
 	GameEvents.player_interrupt_whiffed.connect(_on_interrupt_whiffed)
 	GameEvents.player_last_second_interrupt.connect(_on_last_second_interrupt)
 	GameEvents.player_stun_landed.connect(_on_stun_landed)
+	GameEvents.player_perfect_dash.connect(_on_perfect_dash)
 	GameEvents.encounter_cleared.connect(func(_name: String) -> void: encounter_active = false)
 	GameEvents.player_died.connect(func() -> void: encounter_active = false)
 
@@ -244,6 +246,7 @@ func reset(start_immediately: bool = true) -> void:
 	soaks_completed = 0
 	pillar_crashes = 0
 	tethers_broken = 0
+	perfect_dashes = 0
 	mechanic_failures = 0
 	combat_log.clear()
 
@@ -328,6 +331,11 @@ func _on_stun_landed(_target: Node2D, _duration: float) -> void:
 	stuns_landed += 1
 
 
+func _on_perfect_dash(_world_pos: Vector2) -> void:
+	perfect_dashes += 1
+	_append_log({"kind": "perfect_dash"})
+
+
 func get_death_recap(limit: int = 4) -> Array[String]:
 	var lines: Array[String] = []
 	for i in range(combat_log.size() - 1, -1, -1):
@@ -352,8 +360,8 @@ func get_death_recap(limit: int = 4) -> Array[String]:
 
 func get_combat_highlights() -> Array[String]:
 	var lines: Array[String] = []
-	lines.append("断法日志：成功 %d 次 | 压哨 %d 次 | 漏断 %d 次 | 命中率 %.0f%%" % [
-		interrupts_succeeded, last_second_interrupts, missed_interrupts, get_interrupt_rate() * 100.0
+	lines.append("断法日志：成功 %d | 压哨 %d | 漏断 %d | 闪避 %d | 命中率 %.0f%%" % [
+		interrupts_succeeded, last_second_interrupts, missed_interrupts, perfect_dashes, get_interrupt_rate() * 100.0
 	])
 	if not active_affixes.is_empty():
 		lines.append("大秘境词缀挑战达成：%s" % AffixConfig.format_affix_names(active_affixes))
@@ -389,7 +397,7 @@ func get_grade() -> String:
 		score += 2
 	elif times_damaged <= 2 and mechanic_failures == 0:
 		score += 1
-	if last_second_interrupts >= 1 or pillar_crashes >= 1 or soaks_completed >= 1 or tethers_broken >= 1:
+	if last_second_interrupts >= 1 or perfect_dashes >= 1 or pillar_crashes >= 1 or soaks_completed >= 1 or tethers_broken >= 1:
 		score += 1
 
 	if score >= 4:
@@ -424,6 +432,7 @@ func get_summary() -> Dictionary:
 		"soaks_completed": soaks_completed,
 		"pillar_crashes": pillar_crashes,
 		"tethers_broken": tethers_broken,
+		"perfect_dashes": perfect_dashes,
 		"mechanic_failures": mechanic_failures,
 		"grade": get_grade(),
 	}
