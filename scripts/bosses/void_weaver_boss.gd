@@ -13,7 +13,7 @@ var _hug_timer: float = 0.0
 var _anti_hug_cd: float = 0.0
 var _blink_fx_timer: float = 0.0
 var _siphon_pulse: float = 0.0
-var _active_grimoire: VoidGrimoire = null
+var _active_grimoires: Array[VoidGrimoire] = []
 
 var _spell_void_laser: SpellData
 var _spell_void_siphon: SpellData
@@ -40,8 +40,10 @@ func _on_enemy_ready() -> void:
 
 
 func _exit_tree() -> void:
-	if _active_grimoire != null and is_instance_valid(_active_grimoire):
-		_active_grimoire.queue_free()
+	for g in _active_grimoires.duplicate():
+		if is_instance_valid(g):
+			g.queue_free()
+	_active_grimoires.clear()
 	super._exit_tree()
 
 
@@ -235,20 +237,32 @@ func _spawn_floor_corruption_telegraphs() -> void:
 
 
 func _spawn_void_grimoire() -> void:
-	if _active_grimoire != null and is_instance_valid(_active_grimoire):
-		return
-	var spot: Vector2 = GRIMOIRE_SPOTS[0] if global_position.x > 640.0 else GRIMOIRE_SPOTS[1]
-	var grimoire := VoidGrimoire.new()
-	grimoire.global_position = spot
-	get_parent().add_child(grimoire)
-	grimoire.meteor_interrupted.connect(_on_grimoire_interrupted)
-	_active_grimoire = grimoire
-	CombatFeel.spawn_text(spot + Vector2(0.0, -52.0), "高台魔典出现! 快冲锋打断!", Color(0.28, 0.92, 1.0), 1.2)
+	var is_mythic := CombatStats.difficulty_tier == DifficultyConfig.Tier.MYTHIC
+	var spots: Array[Vector2] = []
+	if is_mythic:
+		if _active_grimoires.size() >= 2:
+			return
+		spots = [GRIMOIRE_SPOTS[0], GRIMOIRE_SPOTS[1]]
+		CombatFeel.spawn_text(Vector2(640.0, 210.0), "史诗机制：左右双虚空魔典同步降临!", Color(0.88, 0.42, 1.0), 1.35)
+	else:
+		if not _active_grimoires.is_empty():
+			return
+		spots = [GRIMOIRE_SPOTS[0] if global_position.x > 640.0 else GRIMOIRE_SPOTS[1]]
+
+	for spot: Vector2 in spots:
+		var grimoire := VoidGrimoire.new()
+		grimoire.global_position = spot
+		get_parent().add_child(grimoire)
+		grimoire.meteor_interrupted.connect(_on_grimoire_interrupted)
+		grimoire.tree_exited.connect(func() -> void: _active_grimoires.erase(grimoire))
+		_active_grimoires.append(grimoire)
+		if not is_mythic:
+			CombatFeel.spawn_text(spot + Vector2(0.0, -52.0), "高台魔典出现! 快冲锋打断!", Color(0.28, 0.92, 1.0), 1.2)
 
 
-func _on_grimoire_interrupted(_grimoire: VoidGrimoire) -> void:
+func _on_grimoire_interrupted(grimoire: VoidGrimoire) -> void:
 	# Rewarding the P2 raid mechanic: breaking the add transfers big stagger damage to main boss!
-	_active_grimoire = null
+	_active_grimoires.erase(grimoire)
 	if not health.is_dead:
 		stagger.apply_stagger_damage(35.0)
 		CombatFeel.spawn_text(global_position + Vector2(0.0, -82.0), "魔典碎裂! Boss -35 破防!", Color(1.0, 0.88, 0.28), 1.2)

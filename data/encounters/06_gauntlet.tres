@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="EncounterConfig" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/encounter_config.gd" id="1_cfg"]
+
+[resource]
+script = ExtResource("1_cfg")
+encounter_key = "gauntlet"
+mode_id = 2
+tag = "GAUNTLET"
+title = "全 5 战 Boss Rush 连战"
+description = "巡逻兵 → 艾尔德 → 瓦尔克 → 拉格 → 双子魔导（终极试炼）"
+accent_color = Color(0.35, 1, 0.72, 1)
+mechanic_tags = PackedStringArray("5战连打", "续航回血", "全机制考核")
+mythic_note = "史诗变体：全Boss激活史诗专属机制!"

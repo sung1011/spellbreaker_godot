@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="EncounterConfig" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/encounter_config.gd" id="1_cfg"]
+
+[resource]
+script = ExtResource("1_cfg")
+encounter_key = "vaelk"
+mode_id = 3
+tag = "BOSS 02"
+title = "大裁判官·瓦尔克"
+description = "3 阶段：冲锋撞柱自晕 · 祭司+紫条双控 · 踩圈塔"
+accent_color = Color(1, 0.82, 0.28, 1)
+mechanic_tags = PackedStringArray("冲锋撞柱", "祭司双控", "踩圈塔")
+mythic_note = "史诗变体：双踩圈塔 + P3 圣火缩圈!"

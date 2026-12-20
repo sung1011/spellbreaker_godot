@@ -228,7 +228,7 @@ func _draw_mode_panel(font: Font) -> void:
 	_canvas.draw_rect(panel, Color(0.06, 0.08, 0.14, 0.84))
 	_canvas.draw_rect(panel, diff["color"], false, 1.5)
 	_canvas.draw_string(font, panel.position + Vector2(10.0, 18.0), "[%s] %s" % [diff["name"], _mode_label], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, diff["color"])
-	_canvas.draw_string(font, panel.position + Vector2(10.0, 36.0), "[1]精英 [2]艾尔德 [3]瓦尔克 [4]拉格 [5]全连战", HORIZONTAL_ALIGNMENT_LEFT, -1, 10.5, Color(0.82, 0.88, 0.96))
+	_canvas.draw_string(font, panel.position + Vector2(10.0, 36.0), "[0]木桩 [1-5]单挑Boss [6]5连战 [Tab]难度", HORIZONTAL_ALIGNMENT_LEFT, -1, 10.5, Color(0.82, 0.88, 0.96))
 	_canvas.draw_string(font, panel.position + Vector2(10.0, 53.0), "[Tab]切难度 | [B]切流派 | 青金踢 紫晕 红躲", HORIZONTAL_ALIGNMENT_LEFT, -1, 10.5, Color(1.0, 0.86, 0.35))
 
 	# Live MMO CombatStats telemetry strip

@@ -11,7 +11,7 @@ func _ready() -> void:
 
 
 func _run_all() -> void:
-	print("=== Project Spellbreaker v0.6 Headless Unit Tests ===")
+	print("=== Project Spellbreaker v0.7 Headless Unit Tests ===")
 	CombatStats.set_difficulty(DifficultyConfig.Tier.NORMAL)
 	CombatStats.set_talent(TalentBuild.Spec.TURRET)
 
@@ -27,12 +27,14 @@ func _run_all() -> void:
 	_run_test("TetherLink: Pull beyond threshold snaps for Charge; expiry detonates for penalty", _test_tether_link_mechanic)
 	_run_test("SaveManager: Persistent JSON roundtrip, best grade/time, no-hit badge & difficulty isolation", _test_save_manager_persistence)
 	_run_test("CombatVfx & BgmSynth: Procedural particles/rings decay & 4-layer dynamic BGM", _test_vfx_and_bgm)
-	await _run_async_test("UI Smoke: MainMenu Trial Hall boots 5 encounter cards & badge wall", _test_main_menu_smoke)
+	await _run_async_test("UI Smoke: MainMenu Trial Hall loads all 6 .tres EncounterConfigs & badge wall", _test_main_menu_smoke)
 	await _run_async_test("UI Smoke: PauseOverlay toggles SceneTree pause cleanly", _test_pause_overlay_smoke)
 	await _run_async_test("Integration: Training Room spawns 3 immortal tier dummies & 360 mouse aim toggles", _test_training_room_and_aim)
 	await _run_async_test("Integration: ArcaneSentinel purple cast + Player charges & last-second +35% buff", _test_v02_integration)
 	await _run_async_test("Integration: Inquisitor Vaelk 3-phase transitions, Pillar Charge Crash, Priest + Purple dual-control & Heroic scaling", _test_vaelk_and_difficulty_integration)
 	await _run_async_test("Integration: Flamecaller Ragg P2, EmberImp purple extinguish, Tether snap & Breaker Chain Lightning", _test_ragg_and_breaker_integration)
+	await _run_async_test("Integration: Twin Arcanists shared HP/Stagger pool & Sol/Luna dual-control casts", _test_twin_arcanists_integration)
+	await _run_async_test("Integration: Mythic-exclusive boss variants (dual Grimoires, double SoakTowers, dual EmberImps)", _test_mythic_variants_integration)
 
 	CombatStats.set_difficulty(DifficultyConfig.Tier.NORMAL)
 	CombatStats.set_talent(TalentBuild.Spec.BREAKER)
@@ -470,7 +472,7 @@ func _test_main_menu_smoke() -> void:
 	var menu := menu_scene.instantiate() as MainMenuController
 	add_child(menu)
 	await get_tree().process_frame
-	_assert_true(menu.ENCOUNTERS.size() == 5, "MainMenu must display all 5 Boss Rush encounter cards")
+	_assert_true(menu.encounters.size() == 6, "MainMenu must load all 6 .tres EncounterConfig cards")
 	_assert_true(menu._diff_rects.size() == 3 and menu._talent_rects.size() == 3, "MainMenu must compute 3 difficulty & 3 talent selector boxes")
 	menu.queue_free()
 	await get_tree().process_frame
@@ -536,6 +538,94 @@ func _test_training_room_and_aim() -> void:
 	var before_aim := player.free_mouse_aim
 	arena._on_toggle_aim()
 	_assert_true(player.free_mouse_aim == (not before_aim), "Toggle aim flips PlayerController.free_mouse_aim")
+
+	arena.queue_free()
+	await get_tree().process_frame
+
+
+func _test_twin_arcanists_integration() -> void:
+	CombatStats.set_difficulty(DifficultyConfig.Tier.NORMAL)
+	CombatStats.set_talent(TalentBuild.Spec.TURRET)
+	var arena_scene := load("res://scenes/main/arena.tscn") as PackedScene
+	var arena := arena_scene.instantiate() as ArenaController
+	add_child(arena)
+	await get_tree().process_frame
+
+	arena._start_mode(ArenaController.EncounterMode.TWINS_ONLY)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	var player := arena.get_node("Entities/Player") as PlayerController
+	var twins: TwinArcanistsBoss = null
+	for n in get_tree().get_nodes_in_group("enemies"):
+		if n is TwinArcanistsBoss:
+			twins = n as TwinArcanistsBoss
+	_assert_true(twins != null and twins.luna != null, "TWINS_ONLY spawns both Sol and Luna twin partners")
+	if twins == null or twins.luna == null:
+		arena.queue_free()
+		return
+
+	# Hitting Luna forwards damage & stagger directly into Sol's shared Boss pool!
+	var hp_before := twins.health.current_hp
+	var stag_before := twins.stagger.current_stagger
+	twins.luna.hurtbox.receive_hit(CombatAttack.make(50.0, player, 25.0, false, 0.0))
+	_assert_approx(hp_before - twins.health.current_hp, 50.0, 0.1, "Damaging Luna reduces shared Twin HP pool")
+	_assert_approx(stag_before - twins.stagger.current_stagger, 25.0, 0.1, "Staggering Luna reduces shared Twin Stagger pool")
+
+	# Verify Luna's Purple cast resists Kick and breaks on Stun
+	twins.luna.start_purple_cast(true)
+	twins.luna.hurtbox.receive_hit(CombatAttack.make(10.0, player, 5.0, true, 0.0))
+	_assert_true(twins.luna.cast_bar.is_casting, "Luna purple Eclipse Nova must resist normal Kick")
+	twins.luna.hurtbox.receive_hit(CombatAttack.make(20.0, player, 45.0, true, 1.8))
+	_assert_true(not twins.luna.cast_bar.is_casting, "Luna purple Eclipse Nova must break on Stun Shockwave")
+
+	# Transition to Phase 2 at <= 50% shared HP
+	twins.health.apply_damage(twins.health.max_hp * 0.55)
+	_assert_true(twins.phase == 2, "Twin Arcanists transition to Phase 2 at <= 50% shared HP")
+
+	arena.queue_free()
+	await get_tree().process_frame
+
+
+func _test_mythic_variants_integration() -> void:
+	CombatStats.set_difficulty(DifficultyConfig.Tier.MYTHIC)
+	var arena_scene := load("res://scenes/main/arena.tscn") as PackedScene
+	var arena := arena_scene.instantiate() as ArenaController
+	add_child(arena)
+	await get_tree().process_frame
+
+	# 1. Mythic VoidWeaver spawns 2 simultaneous VoidGrimoires
+	arena._start_mode(ArenaController.EncounterMode.BOSS_ONLY)
+	await get_tree().process_frame
+	var vw: VoidWeaverBoss = null
+	for n in get_tree().get_nodes_in_group("enemies"):
+		if n is VoidWeaverBoss:
+			vw = n as VoidWeaverBoss
+	if vw != null:
+		vw._spawn_void_grimoire()
+		_assert_true(vw._active_grimoires.size() == 2, "Mythic VoidWeaver must spawn 2 simultaneous VoidGrimoires")
+
+	# 2. Mythic Vaelk spawns 2 simultaneous SoakTowers
+	arena._start_mode(ArenaController.EncounterMode.VAELK_ONLY)
+	await get_tree().process_frame
+	var vaelk: InquisitorVaelkBoss = null
+	for n in get_tree().get_nodes_in_group("enemies"):
+		if n is InquisitorVaelkBoss:
+			vaelk = n as InquisitorVaelkBoss
+	if vaelk != null:
+		vaelk._spawn_soak_tower()
+		_assert_true(vaelk._active_towers.size() == 2, "Mythic Vaelk must spawn 2 simultaneous SoakTowers")
+
+	# 3. Mythic Ragg spawns 2 simultaneous EmberImps
+	arena._start_mode(ArenaController.EncounterMode.RAGG_ONLY)
+	await get_tree().process_frame
+	var ragg: FlamecallerRaggBoss = null
+	for n in get_tree().get_nodes_in_group("enemies"):
+		if n is FlamecallerRaggBoss:
+			ragg = n as FlamecallerRaggBoss
+	if ragg != null:
+		ragg._spawn_ember_imp()
+		_assert_true(ragg._active_imps.size() == 2, "Mythic Ragg must spawn 2 simultaneous EmberImps")
 
 	arena.queue_free()
 	await get_tree().process_frame

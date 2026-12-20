@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="EncounterConfig" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/encounter_config.gd" id="1_cfg"]
+
+[resource]
+script = ExtResource("1_cfg")
+encounter_key = "elite"
+mode_id = 0
+tag = "TRIAL 01"
+title = "精英·奥术巡逻兵"
+description = "近身顺劈 + 青金追踪弹 + 紫条护盾（三色入门）"
+accent_color = Color(0.32, 0.85, 1, 1)
+mechanic_tags = PackedStringArray("青金踢断", "紫条击晕", "近身顺劈")
+mythic_note = "史诗：高读条速度 + 强化伤害"

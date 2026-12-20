@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="EncounterConfig" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/encounter_config.gd" id="1_cfg"]
+
+[resource]
+script = ExtResource("1_cfg")
+encounter_key = "twins"
+mode_id = 6
+tag = "BOSS 04"
+title = "双子魔导·索尔与露娜"
+description = "共享血池双子战：地面青金齐射 + 高台紫条共鸣双断链"
+accent_color = Color(0.95, 0.56, 0.92, 1)
+mechanic_tags = PackedStringArray("共享血池", "双线断法", "共振连线")
+mythic_note = "史诗变体：P2 双读条同步挂灼热连线!"

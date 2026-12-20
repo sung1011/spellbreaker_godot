@@ -345,19 +345,39 @@ func _on_priest_completed(_priest: PrayerPriest) -> void:
 func _spawn_soak_tower() -> void:
 	var diff := CombatStats.get_difficulty_profile()
 	var soak_dur := 4.4 * float(diff["soak_time_mult"])
-	var x_pos: float = SOAK_XS[randi() % SOAK_XS.size()]
-	var tower := SoakTower.new()
-	tower.setup(Vector2(x_pos, 638.0), soak_dur, _scaled_damage(22.0), self)
-	get_parent().add_child(tower)
-	_active_towers.append(tower)
-	tower.soaked.connect(func(_t: SoakTower, _p: Node2D) -> void:
-		_active_towers.erase(tower)
-		if not health.is_dead:
-			stagger.apply_stagger_damage(20.0)
-	)
-	tower.exploded.connect(func(_t: SoakTower) -> void:
-		_active_towers.erase(tower)
-	)
+	var is_mythic := CombatStats.difficulty_tier == DifficultyConfig.Tier.MYTHIC
+	var spawn_xs: Array[float] = []
+	if is_mythic:
+		spawn_xs = [320.0, 960.0]
+		CombatFeel.spawn_text(Vector2(640.0, 210.0), "史诗机制：双制裁符文塔降临!", Color(0.88, 0.42, 1.0), 1.3)
+	else:
+		spawn_xs = [float(SOAK_XS[randi() % SOAK_XS.size()])]
+
+	for x_pos: float in spawn_xs:
+		var tower := SoakTower.new()
+		tower.setup(Vector2(x_pos, 638.0), soak_dur, _scaled_damage(22.0), self)
+		get_parent().add_child(tower)
+		_active_towers.append(tower)
+		tower.soaked.connect(func(_t: SoakTower, _p: Node2D) -> void:
+			_active_towers.erase(tower)
+			if not health.is_dead:
+				stagger.apply_stagger_damage(20.0)
+		)
+		tower.exploded.connect(func(_t: SoakTower) -> void:
+			_active_towers.erase(tower)
+		)
+
+	if is_mythic and phase >= 3:
+		_spawn_mythic_fire_walls()
+
+
+func _spawn_mythic_fire_walls() -> void:
+	for edge_x: float in [115.0, 1165.0]:
+		var zone := TelegraphZone.new()
+		var atk := CombatAttack.make(_scaled_damage(24.0), self, 0.0, false, 0.0, Vector2(0.0, -200.0), &"mythic_sanctum_fire")
+		zone.setup_box(Vector2(edge_x, 560.0), Vector2(150.0, 156.0), 1.1, 0.45, atk, 0.0, true, Color(1.0, 0.24, 0.24), &"laser")
+		get_parent().add_child(zone)
+		_register_telegraph(zone)
 
 
 func _on_cast_completed(spell: SpellData) -> void:

@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="EncounterConfig" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/encounter_config.gd" id="1_cfg"]
+
+[resource]
+script = ExtResource("1_cfg")
+encounter_key = "void_weaver"
+mode_id = 1
+tag = "BOSS 01"
+title = "虚空织法者·艾尔德"
+description = "P1 瞬移激光/虹吸回血 · P2 高台魔典双线打断"
+accent_color = Color(0.76, 0.42, 1, 1)
+mechanic_tags = PackedStringArray("瞬移激光", "回血虹吸", "高台魔典")
+mythic_note = "史诗变体：P2 同步召唤左右双魔典!"

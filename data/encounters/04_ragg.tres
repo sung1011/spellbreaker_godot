@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="EncounterConfig" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/encounter_config.gd" id="1_cfg"]
+
+[resource]
+script = ExtResource("1_cfg")
+encounter_key = "ragg"
+mode_id = 4
+tag = "BOSS 03"
+title = "炎魔唤法者·拉格"
+description = "2 阶段：熔岩火圈 · 烈焰新星 · 灼热连线 · 自爆火灵"
+accent_color = Color(1, 0.44, 0.18, 1)
+mechanic_tags = PackedStringArray("连线拉断", "延时火圈", "自爆火灵")
+mythic_note = "史诗变体：五连火圈 + P2 双自爆火灵!"

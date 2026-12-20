@@ -160,7 +160,12 @@ func _reposition_anchor() -> void:
 func _spawn_magma_circles() -> void:
 	var player := _get_player()
 	var base_x := player.global_position.x if player != null else 640.0
-	var offsets: Array[float] = [-180.0, 0.0, 180.0]
+	var is_mythic := CombatStats.difficulty_tier == DifficultyConfig.Tier.MYTHIC
+	var offsets: Array[float] = []
+	if is_mythic:
+		offsets = [-340.0, -170.0, 0.0, 170.0, 340.0]
+	else:
+		offsets = [-180.0, 0.0, 180.0]
 	for off: float in offsets:
 		var x_pos := clampf(base_x + off, 120.0, 1160.0)
 		var zone := TelegraphZone.new()
@@ -193,25 +198,34 @@ func _spawn_searing_tether() -> void:
 
 
 func _spawn_ember_imp() -> void:
-	if _active_imps.size() >= 2:
+	var is_mythic := CombatStats.difficulty_tier == DifficultyConfig.Tier.MYTHIC
+	var cap := 4 if is_mythic else 2
+	if _active_imps.size() >= cap:
 		return
-	var spawn_x := clampf(global_position.x + float(_facing) * 95.0, 140.0, 1140.0)
-	var imp := EmberImp.new()
-	imp.global_position = Vector2(spawn_x, 595.0)
-	get_parent().add_child(imp)
-	_active_imps.append(imp)
-	imp.imp_extinguished.connect(func(i: EmberImp) -> void:
-		_active_imps.erase(i)
-		if not health.is_dead:
-			stagger.apply_stagger_damage(20.0)
-			CombatFeel.spawn_text(global_position + Vector2(0.0, -84.0), "火灵熄灭! Boss -20 破防!", Color(0.4, 1.0, 0.72), 1.15)
-	)
-	imp.imp_detonated.connect(func(i: EmberImp) -> void:
-		_active_imps.erase(i)
-	)
-	imp.defeated.connect(func(e: EnemyBase) -> void:
-		_active_imps.erase(e)
-	)
+	var dirs: Array[float] = []
+	if is_mythic:
+		dirs = [-1.0, 1.0]
+		CombatFeel.spawn_text(global_position + Vector2(0.0, -86.0), "史诗机制：双自爆火灵夹击!", Color(0.88, 0.42, 1.0), 1.3)
+	else:
+		dirs = [float(_facing)]
+	for d: float in dirs:
+		var spawn_x := clampf(global_position.x + d * 105.0, 140.0, 1140.0)
+		var imp := EmberImp.new()
+		imp.global_position = Vector2(spawn_x, 595.0)
+		get_parent().add_child(imp)
+		_active_imps.append(imp)
+		imp.imp_extinguished.connect(func(i: EmberImp) -> void:
+			_active_imps.erase(i)
+			if not health.is_dead:
+				stagger.apply_stagger_damage(20.0)
+				CombatFeel.spawn_text(global_position + Vector2(0.0, -84.0), "火灵熄灭! Boss -20 破防!", Color(0.4, 1.0, 0.72), 1.15)
+		)
+		imp.imp_detonated.connect(func(i: EmberImp) -> void:
+			_active_imps.erase(i)
+		)
+		imp.defeated.connect(func(e: EnemyBase) -> void:
+			_active_imps.erase(e)
+		)
 
 
 func _on_cast_completed(spell: SpellData) -> void:

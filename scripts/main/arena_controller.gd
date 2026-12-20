@@ -1,7 +1,7 @@
 class_name ArenaController
 extends Node2D
 
-enum EncounterMode { ELITE_ONLY, BOSS_ONLY, GAUNTLET, VAELK_ONLY, RAGG_ONLY, TRAINING_ROOM }
+enum EncounterMode { ELITE_ONLY, BOSS_ONLY, GAUNTLET, VAELK_ONLY, RAGG_ONLY, TRAINING_ROOM, TWINS_ONLY }
 
 const FLOOR_Y := 638.0
 const ARENA_W := 1280.0
@@ -84,6 +84,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif key_ev.physical_keycode == KEY_4:
 			_start_mode(EncounterMode.RAGG_ONLY)
 		elif key_ev.physical_keycode == KEY_5:
+			_start_mode(EncounterMode.TWINS_ONLY)
+		elif key_ev.physical_keycode == KEY_6:
 			_start_mode(EncounterMode.GAUNTLET)
 		elif key_ev.physical_keycode == KEY_TAB:
 			_on_cycle_difficulty()
@@ -244,9 +246,13 @@ func _start_mode(mode: EncounterMode) -> void:
 			BgmSynth.set_intensity(1)
 			_hud.set_mode_label("Boss 3·炎魔唤法者拉格")
 			_spawn_ragg_boss()
+		EncounterMode.TWINS_ONLY:
+			BgmSynth.set_intensity(2)
+			_hud.set_mode_label("Boss 4·双子魔导索尔与露娜")
+			_spawn_twins_boss()
 		EncounterMode.GAUNTLET:
 			BgmSynth.set_intensity(1)
-			_hud.set_mode_label("全连战 (1/4 精英热身)")
+			_hud.set_mode_label("全连战 (1/5 精英热身)")
 			_gauntlet_stage = 1
 			_spawn_elite()
 
@@ -313,12 +319,21 @@ func _spawn_ragg_boss() -> void:
 	CombatFeel.spawn_text(Vector2(640.0, 260.0), "Boss 3：炎魔唤法者·拉格（拉断连线 + 踢新星!）", Color(1.0, 0.46, 0.18), 1.45)
 
 
+func _spawn_twins_boss() -> void:
+	_set_pillars_enabled(false)
+	var twins := TwinArcanistsBoss.new()
+	twins.global_position = Vector2(1020.0, FLOOR_Y - 44.0)
+	_entities_root.add_child(twins)
+	twins.defeated.connect(_on_enemy_defeated)
+	CombatFeel.spawn_text(Vector2(640.0, 260.0), "Boss 4：双子魔导·索尔 & 露娜（共享血池双线断法!）", Color(0.95, 0.60, 1.0), 1.45)
+
+
 func _on_enemy_defeated(enemy: EnemyBase) -> void:
 	if _player.health.is_dead:
 		return
 	if _current_mode == EncounterMode.GAUNTLET and _gauntlet_stage == 1 and enemy is ArcaneSentinel:
 		_gauntlet_stage = 2
-		_hud.set_mode_label("全连战 (2/4 虚空织法者)")
+		_hud.set_mode_label("全连战 (2/5 虚空织法者)")
 		_player.health.heal(45.0)
 		GameEvents.player_damaged.emit(_player.health.current_hp, _player.health.max_hp)
 		CombatFeel.spawn_text(_player.global_position + Vector2(0.0, -56.0), "+45 HP 恢复!", Color(0.35, 1.0, 0.65), 1.2)
@@ -330,7 +345,7 @@ func _on_enemy_defeated(enemy: EnemyBase) -> void:
 	elif _current_mode == EncounterMode.GAUNTLET and _gauntlet_stage == 2 and enemy is VoidWeaverBoss:
 		_gauntlet_stage = 3
 		_set_p2_platforms_enabled(false)
-		_hud.set_mode_label("全连战 (3/4 大裁判官瓦尔克)")
+		_hud.set_mode_label("全连战 (3/5 大裁判官瓦尔克)")
 		_player.health.heal(60.0)
 		GameEvents.player_damaged.emit(_player.health.current_hp, _player.health.max_hp)
 		CombatFeel.spawn_text(_player.global_position + Vector2(0.0, -56.0), "+60 HP 恢复! 瓦尔克登场!", Color(1.0, 0.88, 0.35), 1.25)
@@ -343,16 +358,28 @@ func _on_enemy_defeated(enemy: EnemyBase) -> void:
 		_gauntlet_stage = 4
 		_set_p2_platforms_enabled(false)
 		_set_pillars_enabled(false)
-		_hud.set_mode_label("全连战 (4/4 炎魔唤法者拉格)")
+		_hud.set_mode_label("全连战 (4/5 炎魔唤法者拉格)")
 		_player.health.heal(60.0)
 		GameEvents.player_damaged.emit(_player.health.current_hp, _player.health.max_hp)
-		CombatFeel.spawn_text(_player.global_position + Vector2(0.0, -56.0), "+60 HP 恢复! 最终 Boss 拉格登场!", Color(1.0, 0.45, 0.18), 1.3)
+		CombatFeel.spawn_text(_player.global_position + Vector2(0.0, -56.0), "+60 HP 恢复! 拉格登场!", Color(1.0, 0.45, 0.18), 1.3)
 		var t3 := get_tree().create_timer(1.5)
 		t3.timeout.connect(func() -> void:
 			if _current_mode == EncounterMode.GAUNTLET and _gauntlet_stage == 4 and not _player.health.is_dead:
 				_spawn_ragg_boss()
 		)
-	elif enemy is FlamecallerRaggBoss or enemy is InquisitorVaelkBoss or enemy is VoidWeaverBoss or _current_mode == EncounterMode.ELITE_ONLY:
+	elif _current_mode == EncounterMode.GAUNTLET and _gauntlet_stage == 4 and enemy is FlamecallerRaggBoss:
+		_gauntlet_stage = 5
+		_set_p2_platforms_enabled(false)
+		_hud.set_mode_label("全连战 (5/5 双子魔导)")
+		_player.health.heal(65.0)
+		GameEvents.player_damaged.emit(_player.health.current_hp, _player.health.max_hp)
+		CombatFeel.spawn_text(_player.global_position + Vector2(0.0, -56.0), "+65 HP 恢复! 最终双子 Boss 登场!", Color(0.95, 0.60, 1.0), 1.35)
+		var t4 := get_tree().create_timer(1.5)
+		t4.timeout.connect(func() -> void:
+			if _current_mode == EncounterMode.GAUNTLET and _gauntlet_stage == 5 and not _player.health.is_dead:
+				_spawn_twins_boss()
+		)
+	elif enemy is TwinArcanistsBoss or enemy is FlamecallerRaggBoss or enemy is InquisitorVaelkBoss or enemy is VoidWeaverBoss or _current_mode == EncounterMode.ELITE_ONLY:
 		GameEvents.encounter_cleared.emit(enemy.display_name)
 		var rec_res := SaveManager.record_encounter_clear(_get_current_encounter_key(), CombatStats.get_summary())
 		var tags := PackedStringArray()
@@ -376,6 +403,8 @@ func _get_current_encounter_key() -> String:
 			return "vaelk"
 		EncounterMode.RAGG_ONLY:
 			return "ragg"
+		EncounterMode.TWINS_ONLY:
+			return "twins"
 		_:
 			return "gauntlet"
 
