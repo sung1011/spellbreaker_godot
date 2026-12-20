@@ -13,10 +13,12 @@ const GRADE_RANK := {
 
 var save_path: String = DEFAULT_SAVE_PATH
 var _data: Dictionary = {
-	"version": 2,
+	"version": 3,
 	"preferences": {
 		"difficulty_tier": DifficultyConfig.Tier.NORMAL,
 		"talent_spec": TalentBuild.Spec.BREAKER,
+		"relic_slots": ["siphon_glyph", "chrono_loop"],
+		"keybinds": {},
 		"screen_shake_enabled": true,
 		"colorblind_palette": false,
 		"sfx_muted": false,
@@ -37,8 +39,29 @@ func _sync_preferences_to_runtime() -> void:
 	var prefs: Dictionary = _data.get("preferences", {})
 	CombatStats.set_difficulty(int(prefs.get("difficulty_tier", DifficultyConfig.Tier.NORMAL)))
 	CombatStats.set_talent(int(prefs.get("talent_spec", TalentBuild.Spec.BREAKER)))
+	var slots: Variant = prefs.get("relic_slots", ["siphon_glyph", "chrono_loop"])
+	if slots is Array and (slots as Array).size() >= 2:
+		CombatStats.set_equipped_relics(StringName(str(slots[0])), StringName(str(slots[1])))
+	var kb: Variant = prefs.get("keybinds", {})
+	if kb is Dictionary and not (kb as Dictionary).is_empty():
+		KeybindManager.apply_saved_keybinds(kb as Dictionary)
 	SfxSynth.muted = bool(prefs.get("sfx_muted", false))
 	BgmSynth.set_muted(bool(prefs.get("bgm_muted", false)))
+
+
+func save_relic_slots(slot0: StringName, slot1: StringName, persist: bool = true) -> void:
+	set_setting("relic_slots", [String(slot0), String(slot1)], persist)
+
+
+func save_keybind(action_name: String, physical_keycode: Key, persist: bool = true) -> void:
+	var kb: Dictionary = get_setting("keybinds", {}).duplicate(true)
+	kb[action_name] = int(physical_keycode)
+	set_setting("keybinds", kb, persist)
+
+
+func reset_keybinds(persist: bool = true) -> void:
+	KeybindManager.reset_defaults()
+	set_setting("keybinds", {}, persist)
 
 
 func get_setting(key: String, default_value: Variant = false) -> Variant:

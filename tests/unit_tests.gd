@@ -11,7 +11,7 @@ func _ready() -> void:
 
 
 func _run_all() -> void:
-	print("=== Project Spellbreaker v0.9 Headless Unit Tests ===")
+	print("=== Project Spellbreaker v0.95 Headless Unit Tests ===")
 	CombatStats.set_difficulty(DifficultyConfig.Tier.NORMAL)
 	CombatStats.set_talent(TalentBuild.Spec.TURRET)
 
@@ -29,7 +29,8 @@ func _run_all() -> void:
 	_run_test("Accessibility: Colorblind Okabe-Ito palette, SFX/BGM mute, screen-shake toggle & export_presets.cfg", _test_accessibility_and_release)
 	_run_test("CombatVfx & BgmSynth: Procedural particles/rings decay & 4-layer dynamic BGM", _test_vfx_and_bgm)
 	_run_test("v0.9 Juice & Shaders: Input buffers, streak pitch, slow-mo finisher, WebGL2 shaders & CJK font", _test_v09_juice_shaders_and_buffers)
-	await _run_async_test("UI Smoke: MainMenu Trial Hall loads all 6 .tres EncounterConfigs & badge wall", _test_main_menu_smoke)
+	_run_test("v0.95 Relics & Keybinds: 6 .tres Relics, 2-slot perk effects, KeybindManager remap & reset", _test_relics_and_keybinds)
+	await _run_async_test("UI Smoke: MainMenu Trial Hall loads all 7 .tres EncounterConfigs & 2 Relic slots", _test_main_menu_smoke)
 	await _run_async_test("UI Smoke: PauseOverlay toggles SceneTree pause cleanly", _test_pause_overlay_smoke)
 	await _run_async_test("Integration: 3-Step Interactive Tutorial completes pass-through -> Kick Cyan -> Stun Purple", _test_tutorial_progression)
 	await _run_async_test("Integration: Training Room spawns 3 immortal tier dummies & 360 mouse aim toggles", _test_training_room_and_aim)
@@ -37,6 +38,7 @@ func _run_all() -> void:
 	await _run_async_test("Integration: Inquisitor Vaelk 3-phase transitions, Pillar Charge Crash, Priest + Purple dual-control & Heroic scaling", _test_vaelk_and_difficulty_integration)
 	await _run_async_test("Integration: Flamecaller Ragg P2, EmberImp purple extinguish, Tether snap & Breaker Chain Lightning", _test_ragg_and_breaker_integration)
 	await _run_async_test("Integration: Twin Arcanists shared HP/Stagger pool & Sol/Luna dual-control casts", _test_twin_arcanists_integration)
+	await _run_async_test("Integration: Boss 5 Archon Singularity 3 phases, Mirror Clone shatter stagger & P3 soft enrage", _test_archon_boss_integration)
 	await _run_async_test("Integration: Mythic-exclusive boss variants (dual Grimoires, double SoakTowers, dual EmberImps)", _test_mythic_variants_integration)
 
 	CombatStats.set_difficulty(DifficultyConfig.Tier.NORMAL)
@@ -475,8 +477,8 @@ func _test_main_menu_smoke() -> void:
 	var menu := menu_scene.instantiate() as MainMenuController
 	add_child(menu)
 	await get_tree().process_frame
-	_assert_true(menu.encounters.size() == 6, "MainMenu must load all 6 .tres EncounterConfig cards")
-	_assert_true(menu._diff_rects.size() == 3 and menu._talent_rects.size() == 3, "MainMenu must compute 3 difficulty & 3 talent selector boxes")
+	_assert_true(menu.encounters.size() == 7, "MainMenu must load all 7 .tres EncounterConfig cards")
+	_assert_true(menu._diff_rects.size() == 3 and menu._talent_rects.size() == 3 and menu._relic_rects.size() == 2, "MainMenu must compute 3 difficulty, 3 talent & 2 relic selector boxes")
 	menu.queue_free()
 	await get_tree().process_frame
 
@@ -772,4 +774,95 @@ func _test_v09_juice_shaders_and_buffers() -> void:
 	player._handle_actions()
 	_assert_true(player._kick_visual_timer > 0.0 and player._kick_buffer_timer == 0.0, "Buffered interrupt kick fires immediately once cooldown clears")
 	player.queue_free()
+
+
+func _test_relics_and_keybinds() -> void:
+	# 1. All 6 .tres RelicData resources load and aggregate cleanly
+	_assert_true(CombatStats.relic_catalog.size() == 6, "CombatStats loads all 6 .tres RelicData assets")
+	CombatStats.set_equipped_relics(&"siphon_glyph", &"chrono_loop")
+	var eff := CombatStats.get_relic_effects()
+	_assert_true(is_equal_approx(float(eff["last_second_heal"]), 12.0), "Siphon Glyph grants +12 last-second interrupt heal")
+	_assert_true(is_equal_approx(float(eff["interrupt_spell_cdr"]), 2.5), "Chrono Loop grants 2.5s stun CD refund on interrupt")
+
+	# Cycling slot 0 avoids duplicating slot 1
+	var next_r := CombatStats.cycle_relic_slot(0)
+	_assert_true(next_r != null and CombatStats.equipped_relics[0] != CombatStats.equipped_relics[1], "Cycling relic slot prevents duplicate relics across both slots")
+
+	# Verify Siphon Glyph heals player on last-second interrupt & Chrono Loop reduces spell CD
+	CombatStats.set_equipped_relics(&"siphon_glyph", &"chrono_loop")
+	var player := PlayerController.new()
+	add_child(player)
+	player.reset_for_encounter(Vector2(200.0, 500.0))
+	player.health.current_hp = 80.0
+	player._spell_cd = 6.0
+	GameEvents.player_interrupt_succeeded.emit(null, "Test")
+	GameEvents.player_last_second_interrupt.emit(null, "Test")
+	_assert_true(is_equal_approx(player._spell_cd, 3.5), "Chrono Loop refunds 2.5s off player spell CD on interrupt")
+	_assert_true(is_equal_approx(player.health.current_hp, 92.0), "Siphon Glyph heals +12 HP on last-second interrupt")
+	player.queue_free()
+
+	# 2. KeybindManager remaps InputMap cleanly, preserves secondary mouse/gamepad events, and resets defaults
+	var orig_label := KeybindManager.get_action_key_label("interrupt")
+	_assert_true(KeybindManager.rebind_action_key("interrupt", KEY_G), "KeybindManager rebinds interrupt to G")
+	_assert_true(KeybindManager.get_action_key_label("interrupt") == "G", "HUD key label updates live to G")
+	var has_mouse := false
+	for ev in InputMap.action_get_events("interrupt"):
+		if ev is InputEventMouseButton:
+			has_mouse = true
+	_assert_true(has_mouse, "Rebinding keyboard key preserves secondary right-click mouse event")
+	KeybindManager.reset_defaults()
+	_assert_true(KeybindManager.get_action_key_label("interrupt") == orig_label, "KeybindManager.reset_defaults() restores original default key")
+
+
+func _test_archon_boss_integration() -> void:
+	CombatStats.set_difficulty(DifficultyConfig.Tier.MYTHIC)
+	var arena_scene := load("res://scenes/main/arena.tscn") as PackedScene
+	var arena := arena_scene.instantiate() as ArenaController
+	add_child(arena)
+	await get_tree().process_frame
+
+	arena._start_mode(ArenaController.EncounterMode.ARCHON_ONLY)
+	await get_tree().process_frame
+
+	var archon: ArchonSingularityBoss = null
+	for child in arena.get_node("Entities").get_children():
+		if child is ArchonSingularityBoss:
+			archon = child as ArchonSingularityBoss
+	_assert_true(archon != null, "ARCHON_ONLY spawns Boss 5 ArchonSingularityBoss")
+	if archon == null:
+		arena.queue_free()
+		return
+
+	var player := arena.get_node("Entities/Player") as PlayerController
+
+	# Drop HP to 60% -> Phase 2 raises platforms, spawns SoakTower + 2 Mirror Clones
+	archon.health.apply_damage(archon.health.max_hp * 0.42)
+	await get_tree().process_frame
+	_assert_true(archon.phase == 2, "Archon transitions to Phase 2 at <= 65% HP")
+	_assert_true(arena._p2_platforms_active, "Archon P2 raises high floating platforms")
+	_assert_true(archon._active_mirrors.size() == 2, "Archon P2 summons 2 Mirror Clones (Cyan + Purple)")
+
+	# Shattering a Cyan Mirror Clone deals bonus Stagger to the Archon!
+	var st_before := archon.stagger.current_stagger
+	var cyan_mirror := archon._active_mirrors[0]
+	cyan_mirror.cast_bar.start_cast(cyan_mirror._spell_cast)
+	cyan_mirror.hurtbox.receive_hit(CombatAttack.make(18.0, player, 10.0, true, 0.0))
+	_assert_true(archon.stagger.current_stagger < st_before, "Shattering Mirror Clone deals bonus Stagger damage to Archon Boss")
+
+	# Drop HP to 25% -> Phase 3 triggers 20s Mythic Soft Enrage countdown + TetherLink
+	archon.health.apply_damage(archon.health.max_hp * 0.36)
+	await get_tree().process_frame
+	_assert_true(archon.phase == 3, "Archon transitions to Phase 3 at <= 30% HP")
+	_assert_true(archon.enrage_timer > 0.0 and archon.enrage_timer <= 20.0, "Mythic Archon P3 starts 20s soft enrage timer")
+	_assert_true(archon._active_tether != null and is_instance_valid(archon._active_tether), "Mythic Archon P3 attaches Singularity TetherLink")
+
+	# Advance enrage countdown to trigger Soft Enrage
+	archon.enrage_timer = 0.05
+	archon._physics_process(0.1)
+	_assert_true(archon.enrage_triggered, "Archon triggers Soft Enrage once countdown expires")
+
+	arena.queue_free()
+	await get_tree().process_frame
+	CombatStats.set_difficulty(DifficultyConfig.Tier.NORMAL)
+
 

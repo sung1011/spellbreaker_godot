@@ -98,7 +98,7 @@ jobs:
       - name: Upload downloadable build artifacts (Web / Windows / Linux)
         uses: actions/upload-artifact@v4
         with:
-          name: spellbreaker-v0.9-builds
+          name: spellbreaker-v0.95-builds
           path: |
             build/web
             build/windows

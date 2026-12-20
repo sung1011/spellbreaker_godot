@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="RelicData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/relic_data.gd" id="1_relic"]
+
+[resource]
+script = ExtResource("1_relic")
+relic_id = &"chrono_loop"
+display_name = "时序回流徽记"
+short_name = "时序回流"
+description = "每次成功断法返还击晕波 2.5s CD"
+accent_color = Color(1, 0.86, 0.3, 1)
+interrupt_spell_cdr = 2.5

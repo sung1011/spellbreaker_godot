@@ -116,13 +116,16 @@ func _draw_player_panel(font: Font) -> void:
 		Color.WHITE
 	)
 
-	# 3 Cooldown skill boxes (auto-switches between Keyboard/Mouse & Gamepad icons)
+	# 3 Cooldown skill boxes (auto-switches between Keyboard/Mouse & Gamepad icons + live custom keybinds)
 	var cds := _player.get_cooldown_state()
 	var pad := CombatFeel.using_gamepad
+	var k_charge := "B/RB" if pad else KeybindManager.get_action_key_label("charge")
+	var k_kick := "Y/LB" if pad else (KeybindManager.get_action_key_label("interrupt") + "/右键")
+	var k_spell := "LT" if pad else KeybindManager.get_action_key_label("cast_spell")
 	var skills := [
-		{"name": "冲锋 %d/%d" % [cds["charge_cur"], cds["charge_cap"]], "key": ("B/RB" if pad else "Shift/K"), "cd": cds["charge_cd"], "max": cds["charge_max"], "col": Color(0.24, 0.85, 1.0), "ready": cds["charge_cur"] > 0},
-		{"name": "打断踢", "key": ("Y/LB" if pad else "L/右键"), "cd": cds["kick_cd"], "max": cds["kick_max"], "col": Color(1.0, 0.84, 0.24), "ready": cds["kick_cd"] <= 0.0},
-		{"name": "击晕波", "key": ("LT" if pad else "Q/U"), "cd": cds["spell_cd"], "max": cds["spell_max"], "col": Color(0.72, 0.45, 1.0), "ready": cds["spell_cd"] <= 0.0},
+		{"name": "冲锋 %d/%d" % [cds["charge_cur"], cds["charge_cap"]], "key": k_charge, "cd": cds["charge_cd"], "max": cds["charge_max"], "col": Color(0.24, 0.85, 1.0), "ready": cds["charge_cur"] > 0},
+		{"name": "打断踢", "key": k_kick, "cd": cds["kick_cd"], "max": cds["kick_max"], "col": Color(1.0, 0.84, 0.24), "ready": cds["kick_cd"] <= 0.0},
+		{"name": "击晕波", "key": k_spell, "cd": cds["spell_cd"], "max": cds["spell_max"], "col": Color(0.72, 0.45, 1.0), "ready": cds["spell_cd"] <= 0.0},
 	]
 
 	for i in skills.size():
@@ -155,9 +158,21 @@ func _draw_player_panel(font: Font) -> void:
 	_canvas.draw_rect(t_rect, Color(t_col.r, t_col.g, t_col.b, 0.85), false, 1.2)
 	_canvas.draw_string(font, t_rect.position + Vector2(6.0, 15.0), "[B] %s: %s" % [talent["short"], talent["summary"]], HORIZONTAL_ALIGNMENT_LEFT, 226.0, 10.0, t_col)
 
+	# Equipped 2 Relic slots compact strip
+	var relics := CombatStats.get_equipped_relic_data()
+	var next_y := 105.0
+	if not relics.is_empty():
+		var r_names := PackedStringArray()
+		for r: RelicData in relics:
+			r_names.append(r.short_name)
+		var r_rect := Rect2(base + Vector2(0.0, next_y), Vector2(236.0, 19.0))
+		_canvas.draw_rect(r_rect, Color(0.06, 0.08, 0.14, 0.82))
+		_canvas.draw_rect(r_rect, Color(0.38, 0.86, 1.0, 0.7), false, 1.0)
+		_canvas.draw_string(font, r_rect.position + Vector2(6.0, 13.5), "圣物: " + " + ".join(r_names), HORIZONTAL_ALIGNMENT_LEFT, 226.0, 10.0, Color(0.68, 0.94, 1.0))
+		next_y += 23.0
+
 	# Interrupt Damage Buff Bar + Consecutive Interrupt Streak Badge
 	var buff_rem: float = cds["buff_rem"]
-	var next_y := 105.0
 	if buff_rem > 0.0:
 		var b_rect := Rect2(base + Vector2(0.0, next_y), Vector2(236.0, 16.0))
 		var bonus_pct := int(roundf((cds["buff_mult"] - 1.0) * 100.0))
@@ -185,8 +200,8 @@ func _draw_boss_panel(font: Font) -> void:
 	_canvas.draw_string(font, Vector2(start_x, 22.0), _boss.display_name, HORIZONTAL_ALIGNMENT_CENTER, bar_w, 15, Color(0.95, 0.92, 1.0))
 	_canvas.draw_rect(hp_rect.grow(2.0), Color(0.06, 0.07, 0.12, 0.92))
 	_canvas.draw_rect(Rect2(hp_rect.position, Vector2(hp_rect.size.x * _boss.health.get_ratio(), hp_rect.size.y)), Color(0.86, 0.2, 0.38))
-	# Phase threshold markers (65% & 30% for 3-phase Vaelk; 50% for 2-phase bosses)
-	if _boss is InquisitorVaelkBoss:
+	# Phase threshold markers (65% & 30% for 3-phase Vaelk/Archon; 50% for 2-phase bosses)
+	if _boss is InquisitorVaelkBoss or _boss is ArchonSingularityBoss:
 		for frac: float in [0.65, 0.30]:
 			var mx: float = start_x + bar_w * frac
 			_canvas.draw_line(Vector2(mx, hp_rect.position.y), Vector2(mx, hp_rect.end.y), Color(1.0, 0.92, 0.5, 0.85), 2.0)
@@ -268,7 +283,7 @@ func _draw_mode_panel(font: Font) -> void:
 	_canvas.draw_rect(panel, Color(0.06, 0.08, 0.14, 0.84))
 	_canvas.draw_rect(panel, diff["color"], false, 1.5)
 	_canvas.draw_string(font, panel.position + Vector2(10.0, 18.0), "[%s] %s" % [diff["name"], _mode_label], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, diff["color"])
-	_canvas.draw_string(font, panel.position + Vector2(10.0, 36.0), "[0]木桩 [1-5]单挑Boss [6]5连战 [Tab]难度", HORIZONTAL_ALIGNMENT_LEFT, -1, 10.5, Color(0.82, 0.88, 0.96))
+	_canvas.draw_string(font, panel.position + Vector2(10.0, 36.0), "[0]木桩 [1-6]单挑Boss [7]6连战 [Tab]难度", HORIZONTAL_ALIGNMENT_LEFT, -1, 10.5, Color(0.82, 0.88, 0.96))
 	_canvas.draw_string(font, panel.position + Vector2(10.0, 53.0), "[Tab]切难度 | [B]切流派 | 青金踢 紫晕 红躲", HORIZONTAL_ALIGNMENT_LEFT, -1, 10.5, Color(1.0, 0.86, 0.35))
 
 	# Live MMO CombatStats telemetry strip
@@ -287,7 +302,14 @@ func _draw_controls_footer(font: Font) -> void:
 	if CombatFeel.using_gamepad:
 		footer_txt = "[手柄模式] 左摇杆 移动/瞄准 | A 跳跃 | X/RT 射击 | B/RB 冲锋 | Y/LB 踢青金 | LT 击晕破紫 | Start 重开 | F11 全屏 | Esc 暂停"
 	else:
-		footer_txt = "A/D 移动 | Space 跳/S+Space下穿 | J/左键 射击 | Shift/K 冲锋 | L/右键 踢青金 | Q/U 击晕破紫 | Tab 难度 | B 流派 | F11 全屏 | Esc 暂停"
+		var ml := KeybindManager.get_action_key_label("move_left")
+		var mr := KeybindManager.get_action_key_label("move_right")
+		var jmp := KeybindManager.get_action_key_label("jump")
+		var sht := KeybindManager.get_action_key_label("shoot")
+		var chg := KeybindManager.get_action_key_label("charge")
+		var kik := KeybindManager.get_action_key_label("interrupt")
+		var spl := KeybindManager.get_action_key_label("cast_spell")
+		footer_txt = "%s/%s 移动 | %s 跳 | %s/左键 射击 | %s 冲锋 | %s/右键 踢青金 | %s 击晕破紫 | Tab 难度 | B 流派 | Esc 暂停与改键" % [ml, mr, jmp, sht, chg, kik, spl]
 	_canvas.draw_string(
 		font,
 		strip.position + Vector2(0.0, 16.0),

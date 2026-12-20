@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="RelicData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/relic_data.gd" id="1_relic"]
+
+[resource]
+script = ExtResource("1_relic")
+relic_id = &"phase_nova"
+display_name = "残影爆破核心"
+short_name = "残影爆破"
+description = "冲锋结束时引爆奥术冲击(28伤害)"
+accent_color = Color(0.24, 0.88, 1, 1)
+charge_landing_blast_damage = 28.0

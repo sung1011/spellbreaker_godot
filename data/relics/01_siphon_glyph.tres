@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="RelicData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/relic_data.gd" id="1_relic"]
+
+[resource]
+script = ExtResource("1_relic")
+relic_id = &"siphon_glyph"
+display_name = "压哨虹吸雕文"
+short_name = "压哨虹吸"
+description = "压哨打断(≤0.35s)立即回复 +12 HP"
+accent_color = Color(0.35, 1, 0.72, 1)
+last_second_heal = 12.0

@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="EncounterConfig" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/encounter_config.gd" id="1_cfg"]
+
+[resource]
+script = ExtResource("1_cfg")
+encounter_key = "archon"
+mode_id = 8
+tag = "BOSS 5"
+title = "大断法审判长·奥术奇点"
+description = "终极 3 阶段守关：双镜像青金/紫条 + 扫荡光墙 + 符文塔 + P3 狂暴倒计时"
+accent_color = Color(0.45, 0.94, 1, 1)
+mechanic_tags = PackedStringArray("双镜像分身", "光墙+踩圈", "P3软狂暴")
+mythic_note = "史诗变体：P3 狂暴缩短至 20s + 挂载奇点牵引线!"
