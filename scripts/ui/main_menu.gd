@@ -33,6 +33,7 @@ var _card_rects: Array[Rect2] = []
 var _tutorial_btn_rect: Rect2 = Rect2(56.0, 622.0, 356.0, 54.0)
 var _start_btn_rect: Rect2 = Rect2(436.0, 622.0, 490.0, 54.0)
 var _training_btn_rect: Rect2 = Rect2(950.0, 622.0, 274.0, 54.0)
+var _fullscreen_btn_rect: Rect2 = Rect2(890.0, 24.0, 108.0, 44.0)
 var _pulse: float = 0.0
 var _embers: Array[Dictionary] = []
 
@@ -108,6 +109,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var kev := event as InputEventKey
+		if kev.physical_keycode == KEY_F11:
+			_toggle_fullscreen()
+			return
 		if kev.physical_keycode == KEY_LEFT or kev.physical_keycode == KEY_A:
 			selected_encounter_idx = posmod(selected_encounter_idx - 1, encounters.size())
 			SfxSynth.play(&"hit", 0.04, -4.0)
@@ -143,6 +147,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _handle_click(pos: Vector2, is_double: bool) -> void:
+	if _fullscreen_btn_rect.has_point(pos):
+		_toggle_fullscreen()
+		return
 	for i in range(_diff_rects.size()):
 		if _diff_rects[i].has_point(pos):
 			_select_difficulty(i)
@@ -167,6 +174,14 @@ func _handle_click(pos: Vector2, is_double: bool) -> void:
 		return
 	if _start_btn_rect.has_point(pos):
 		launch_selected_trial()
+
+
+func _toggle_fullscreen() -> void:
+	var mode := DisplayServer.window_get_mode()
+	if mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 
 
 func _select_difficulty(tier: int) -> void:
@@ -260,7 +275,17 @@ func _draw() -> void:
 	draw_string(font, Vector2(56.0, 54.0), title_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color(1.0, 0.90, 0.38))
 	draw_string(font, Vector2(56.0, 80.0), "2D 横版跑轰 × MMO 团本机制试炼场  ·  无接触掉血  ·  三色读条  ·  压哨断法", HORIZONTAL_ALIGNMENT_LEFT, -1, 12.5, Color(0.76, 0.86, 0.98))
 
-	# Clear telemetry pill top-right
+	# Fullscreen toggle button & clear telemetry pill top-right
+	var is_fs := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN or DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+	var fs_hov := _fullscreen_btn_rect.has_point(mpos)
+	_draw_bevel_panel(_fullscreen_btn_rect, Color(0.06, 0.10, 0.18, 0.94 if fs_hov else 0.86), Color(0.42, 0.88, 1.0, 0.8), 1.5, true)
+	draw_string(font, _fullscreen_btn_rect.position + Vector2(0.0, 27.0), "退出全屏" if is_fs else "全屏 [F11]", HORIZONTAL_ALIGNMENT_CENTER, _fullscreen_btn_rect.size.x, 12.0, Color(0.76, 0.94, 1.0))
+
+	if not CombatFeel.web_audio_unlocked:
+		var audio_pill := Rect2(564.0, 28.0, 308.0, 36.0)
+		_draw_bevel_panel(audio_pill, Color(0.12, 0.09, 0.03, 0.92), Color(1.0, 0.86, 0.30, 0.9), 1.5)
+		draw_string(font, audio_pill.position + Vector2(0.0, 23.0), "点击画面或按任意键激活网页音效", HORIZONTAL_ALIGNMENT_CENTER, audio_pill.size.x, 11.5, Color(1.0, 0.92, 0.48))
+
 	var pill := Rect2(1010.0, 24.0, 214.0, 44.0)
 	_draw_bevel_panel(pill, Color(0.05, 0.08, 0.15, 0.86), Color(0.35, 0.90, 0.72, 0.75), 1.5, true)
 	draw_string(font, pill.position + Vector2(0.0, 28.0), "累计通关  %d 次" % SaveManager.get_total_clears(), HORIZONTAL_ALIGNMENT_CENTER, pill.size.x, 15, Color(0.42, 0.96, 0.76))

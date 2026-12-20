@@ -20,9 +20,12 @@ var follow_node: Node2D = null
 var follow_offset: Vector2 = Vector2.ZERO
 var active_sfx: StringName = &"hit"
 
+const TELEGRAPH_SHADER := preload("res://shaders/telegraph_scan.gdshader")
+
 var _phase: Phase = Phase.WINDUP
 var _timer: float = 0.0
 var _hitbox: HitboxComponent = null
+var _shader_mat: ShaderMaterial = null
 
 
 func setup_box(
@@ -70,6 +73,11 @@ func setup_circle(
 
 
 func _ready() -> void:
+	if TELEGRAPH_SHADER != null:
+		_shader_mat = ShaderMaterial.new()
+		_shader_mat.shader = TELEGRAPH_SHADER
+		material = _shader_mat
+
 	_hitbox = HitboxComponent.new()
 	_hitbox.monitoring = false
 	_hitbox.monitorable = false
@@ -122,6 +130,10 @@ func _physics_process(delta: float) -> void:
 			if _timer >= fade_duration:
 				queue_free()
 				return
+	if _shader_mat != null:
+		var prog := clampf(_timer / maxf(0.01, windup_duration), 0.0, 1.0) if _phase == Phase.WINDUP else 1.0
+		_shader_mat.set_shader_parameter("progress", prog)
+		_shader_mat.set_shader_parameter("active_state", 1.0 if _phase == Phase.ACTIVE else 0.0)
 	queue_redraw()
 
 

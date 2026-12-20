@@ -25,6 +25,9 @@ var _current_mode: EncounterMode = EncounterMode.GAUNTLET
 var _gauntlet_stage: int = 0
 var _shake_intensity: float = 0.0
 var _shake_timer: float = 0.0
+var _zoom_punch_extra: float = 0.0
+var _zoom_punch_timer: float = 0.0
+var _zoom_punch_duration: float = 0.22
 var _env_time: float = 0.0
 var _ambient_motes: Array[Dictionary] = []
 
@@ -65,6 +68,7 @@ func _ready() -> void:
 
 	GameEvents.floating_text_requested.connect(_on_floating_text_requested)
 	GameEvents.camera_shake_requested.connect(_on_camera_shake_requested)
+	GameEvents.camera_zoom_punch_requested.connect(_on_camera_zoom_punch_requested)
 	GameEvents.player_died.connect(_on_player_died)
 	GameEvents.arena_phase_changed.connect(_on_arena_phase_changed)
 
@@ -78,6 +82,9 @@ func _ready() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key_ev := event as InputEventKey
+		if key_ev.physical_keycode == KEY_F11:
+			toggle_fullscreen()
+			return
 		if key_ev.physical_keycode == KEY_ESCAPE:
 			_pause_overlay.toggle_menu()
 			return
@@ -111,6 +118,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		_start_mode(_current_mode)
 
 
+func toggle_fullscreen() -> void:
+	var mode := DisplayServer.window_get_mode()
+	if mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+
+
 func _on_cycle_difficulty() -> void:
 	var new_tier := CombatStats.cycle_difficulty()
 	var prof := DifficultyConfig.get_profile(new_tier)
@@ -140,6 +155,8 @@ func _on_toggle_shake() -> void:
 	if not next_val:
 		_shake_timer = 0.0
 		_shake_intensity = 0.0
+		_zoom_punch_timer = 0.0
+		_zoom_punch_extra = 0.0
 
 
 func _on_toggle_colorblind() -> void:
@@ -191,6 +208,22 @@ func _process(delta: float) -> void:
 		_camera.offset = Vector2(randf_range(-mag, mag), randf_range(-mag, mag))
 	else:
 		_camera.offset = Vector2.ZERO
+
+	if _zoom_punch_timer > 0.0:
+		_zoom_punch_timer = maxf(0.0, _zoom_punch_timer - delta)
+		var t := clampf(_zoom_punch_timer / maxf(0.01, _zoom_punch_duration), 0.0, 1.0)
+		var z := 1.0 + _zoom_punch_extra * (t * t)
+		_camera.zoom = Vector2(z, z)
+	else:
+		_camera.zoom = Vector2.ONE
+
+
+func _on_camera_zoom_punch_requested(zoom_delta: float, duration: float) -> void:
+	if not SaveManager.is_screen_shake_enabled():
+		return
+	_zoom_punch_extra = maxf(_zoom_punch_extra, clampf(zoom_delta, 0.0, 0.14))
+	_zoom_punch_duration = maxf(0.05, duration)
+	_zoom_punch_timer = maxf(_zoom_punch_timer, _zoom_punch_duration)
 
 
 func _build_camera() -> void:
@@ -273,6 +306,7 @@ func _clear_combat_nodes() -> void:
 func _start_mode(mode: EncounterMode) -> void:
 	_current_mode = mode
 	_gauntlet_stage = 0
+	CombatFeel.reset_interrupt_streak()
 	CombatStats.reset(true)
 	_hud.clear_banner()
 	_clear_combat_nodes()

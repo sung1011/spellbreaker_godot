@@ -8,8 +8,9 @@ const GRAVITY := 1560.0
 const MAX_FALL_SPEED := 860.0
 const JUMP_VELOCITY := -615.0
 const DOUBLE_JUMP_VELOCITY := -545.0
-const COYOTE_TIME := 0.10
-const JUMP_BUFFER_TIME := 0.10
+const COYOTE_TIME := 0.12
+const JUMP_BUFFER_TIME := 0.12
+const ACTION_BUFFER_TIME := 0.14
 
 const SHOOT_INTERVAL := 0.14
 const CHARGE_SPEED := 840.0
@@ -23,6 +24,10 @@ const KICK_ACTIVE_TIME := 0.11
 const SPELL_COOLDOWN := 7.0
 const SPELL_CAST_TIME := 0.60
 const SPELL_MOVE_SCALE := 0.45
+
+var _charge_buffer_timer: float = 0.0
+var _kick_buffer_timer: float = 0.0
+var _spell_buffer_timer: float = 0.0
 
 var health: HealthComponent
 var status: StatusEffectComponent
@@ -195,6 +200,16 @@ func apply_talent_profile(profile: Dictionary) -> void:
 		charge_ability.configure(&"charge", int(profile.get("max_charges", 2)), CHARGE_COOLDOWN)
 
 
+func queue_action_buffer(action_name: StringName) -> void:
+	match action_name:
+		&"charge":
+			_charge_buffer_timer = ACTION_BUFFER_TIME
+		&"interrupt":
+			_kick_buffer_timer = ACTION_BUFFER_TIME
+		&"cast_spell":
+			_spell_buffer_timer = ACTION_BUFFER_TIME
+
+
 func reset_for_encounter(spawn_pos: Vector2) -> void:
 	global_position = spawn_pos
 	velocity = Vector2.ZERO
@@ -202,6 +217,9 @@ func reset_for_encounter(spawn_pos: Vector2) -> void:
 	aim_dir = Vector2.RIGHT
 	apply_talent_profile(CombatStats.get_talent_profile())
 	_charge_timer = 0.0
+	_charge_buffer_timer = 0.0
+	_kick_buffer_timer = 0.0
+	_spell_buffer_timer = 0.0
 	_kick_cd = 0.0
 	_kick_visual_timer = 0.0
 	_kick_interrupted_cast = false
@@ -258,6 +276,9 @@ func _tick_timers(delta: float) -> void:
 	_shoot_timer = maxf(0.0, _shoot_timer - delta)
 	_kick_cd = maxf(0.0, _kick_cd - delta)
 	_spell_cd = maxf(0.0, _spell_cd - delta)
+	_charge_buffer_timer = maxf(0.0, _charge_buffer_timer - delta)
+	_kick_buffer_timer = maxf(0.0, _kick_buffer_timer - delta)
+	_spell_buffer_timer = maxf(0.0, _spell_buffer_timer - delta)
 	_muzzle_flash_timer = maxf(0.0, _muzzle_flash_timer - delta)
 	_shockwave_ring_timer = maxf(0.0, _shockwave_ring_timer - delta)
 
@@ -354,8 +375,16 @@ func _handle_aim_and_movement(delta: float) -> void:
 
 
 func _handle_actions() -> void:
+	if Input.is_action_just_pressed("charge"):
+		_charge_buffer_timer = ACTION_BUFFER_TIME
+	if Input.is_action_just_pressed("interrupt"):
+		_kick_buffer_timer = ACTION_BUFFER_TIME
+	if Input.is_action_just_pressed("cast_spell"):
+		_spell_buffer_timer = ACTION_BUFFER_TIME
+
 	# 1. Charge (multi-charge; can cancel own cast to dodge emergency mechanics)
-	if Input.is_action_just_pressed("charge") and charge_ability.can_use() and _charge_timer <= 0.0:
+	if _charge_buffer_timer > 0.0 and charge_ability.can_use() and _charge_timer <= 0.0:
+		_charge_buffer_timer = 0.0
 		if cast_bar.is_casting:
 			cast_bar.force_cancel()
 		charge_ability.consume()
@@ -363,17 +392,20 @@ func _handle_actions() -> void:
 		_charge_dir = (1.0 if dir > 0.0 else -1.0) if absf(dir) > 0.1 else float(facing)
 		facing = int(_charge_dir)
 		_charge_timer = CHARGE_DURATION
+		_squash_scale = Vector2(1.26, 0.78)
 		SfxSynth.play(&"charge", 0.04)
 		return
 
 	# 2. Interrupt Kick (fast, reactive)
-	if Input.is_action_just_pressed("interrupt") and _kick_cd <= 0.0:
+	if _kick_buffer_timer > 0.0 and _kick_cd <= 0.0:
+		_kick_buffer_timer = 0.0
 		if cast_bar.is_casting:
 			cast_bar.force_cancel()
 		_perform_interrupt_kick()
 
 	# 3. Cast Spell (Arcane Shockwave - Stun & Heavy Stagger)
-	if Input.is_action_just_pressed("cast_spell") and _spell_cd <= 0.0 and not cast_bar.is_casting and _charge_timer <= 0.0:
+	if _spell_buffer_timer > 0.0 and _spell_cd <= 0.0 and not cast_bar.is_casting and _charge_timer <= 0.0:
+		_spell_buffer_timer = 0.0
 		cast_bar.start_cast(_spell_data)
 		SfxSynth.play(&"cast_interruptible", 0.03, -4.0)
 
