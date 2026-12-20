@@ -1,0 +1,230 @@
+class_name ArenaController
+extends Node2D
+
+enum EncounterMode { ELITE_ONLY, BOSS_ONLY, GAUNTLET }
+
+const FLOOR_Y := 638.0
+const ARENA_W := 1280.0
+const ARENA_H := 720.0
+
+var _camera: Camera2D
+var _player: PlayerController
+var _hud: CombatHUD
+var _entities_root: Node2D
+var _p2_platforms: Array[StaticBody2D] = []
+var _p2_platforms_active: bool = false
+
+var _current_mode: EncounterMode = EncounterMode.GAUNTLET
+var _gauntlet_stage: int = 0
+var _shake_intensity: float = 0.0
+var _shake_timer: float = 0.0
+
+
+func _ready() -> void:
+	_build_camera()
+	_build_arena_geometry()
+
+	_entities_root = Node2D.new()
+	_entities_root.name = "Entities"
+	add_child(_entities_root)
+
+	_player = PlayerController.new()
+	_player.name = "Player"
+	_entities_root.add_child(_player)
+
+	_hud = CombatHUD.new()
+	_hud.name = "CombatHUD"
+	add_child(_hud)
+	_hud.bind_player(_player)
+
+	GameEvents.floating_text_requested.connect(_on_floating_text_requested)
+	GameEvents.camera_shake_requested.connect(_on_camera_shake_requested)
+	GameEvents.player_died.connect(_on_player_died)
+	GameEvents.arena_phase_changed.connect(_on_arena_phase_changed)
+
+	_start_mode(EncounterMode.GAUNTLET)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		var key_ev := event as InputEventKey
+		if key_ev.physical_keycode == KEY_1:
+			_start_mode(EncounterMode.ELITE_ONLY)
+		elif key_ev.physical_keycode == KEY_2:
+			_start_mode(EncounterMode.BOSS_ONLY)
+		elif key_ev.physical_keycode == KEY_3:
+			_start_mode(EncounterMode.GAUNTLET)
+	if event.is_action_pressed("restart"):
+		_start_mode(_current_mode)
+
+
+func _process(delta: float) -> void:
+	if _shake_timer > 0.0:
+		_shake_timer -= delta
+		var mag := _shake_intensity * maxf(0.0, _shake_timer / 0.25)
+		_camera.offset = Vector2(randf_range(-mag, mag), randf_range(-mag, mag))
+	else:
+		_camera.offset = Vector2.ZERO
+
+
+func _build_camera() -> void:
+	_camera = Camera2D.new()
+	_camera.position = Vector2(ARENA_W * 0.5, ARENA_H * 0.5)
+	_camera.enabled = true
+	add_child(_camera)
+
+
+func _build_arena_geometry() -> void:
+	# Floor & Side Walls (Layer 1 = World)
+	_add_solid_rect(Vector2(ARENA_W * 0.5, FLOOR_Y + 42.0), Vector2(ARENA_W, 84.0), false)
+	_add_solid_rect(Vector2(18.0, ARENA_H * 0.5), Vector2(36.0, ARENA_H), false)
+	_add_solid_rect(Vector2(ARENA_W - 18.0, ARENA_H * 0.5), Vector2(36.0, ARENA_H), false)
+	_add_solid_rect(Vector2(ARENA_W * 0.5, -20.0), Vector2(ARENA_W, 40.0), false)
+
+	# Always-available mid-height tactical one-way platform
+	_add_solid_rect(Vector2(640.0, 505.0), Vector2(220.0, 16.0), true)
+
+	# Phase 2 high floating one-way platforms (raised when Boss enters Phase 2!)
+	_p2_platforms.append(_add_solid_rect(Vector2(310.0, 448.0), Vector2(210.0, 16.0), true))
+	_p2_platforms.append(_add_solid_rect(Vector2(970.0, 448.0), Vector2(210.0, 16.0), true))
+	_set_p2_platforms_enabled(false)
+
+
+func _add_solid_rect(center: Vector2, size: Vector2, one_way: bool) -> StaticBody2D:
+	var body := StaticBody2D.new()
+	body.position = center
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var col := CollisionShape2D.new()
+	var shape := RectangleShape2D.new()
+	shape.size = size
+	col.shape = shape
+	col.one_way_collision = one_way
+	body.add_child(col)
+	add_child(body)
+	return body
+
+
+func _set_p2_platforms_enabled(enabled: bool) -> void:
+	_p2_platforms_active = enabled
+	for plat in _p2_platforms:
+		plat.visible = enabled
+		var col := plat.get_child(0) as CollisionShape2D
+		if col != null:
+			col.set_deferred("disabled", not enabled)
+	queue_redraw()
+
+
+func _clear_combat_nodes() -> void:
+	for child in _entities_root.get_children():
+		if child != _player:
+			child.queue_free()
+
+
+func _start_mode(mode: EncounterMode) -> void:
+	_current_mode = mode
+	_gauntlet_stage = 0
+	_hud.clear_banner()
+	_clear_combat_nodes()
+	_set_p2_platforms_enabled(false)
+	_player.reset_for_encounter(Vector2(210.0, FLOOR_Y - 30.0))
+
+	match mode:
+		EncounterMode.ELITE_ONLY:
+			_hud.set_mode_label("精英小Boss试炼")
+			_spawn_elite()
+		EncounterMode.BOSS_ONLY:
+			_hud.set_mode_label("双阶段大Boss试炼")
+			_spawn_major_boss()
+		EncounterMode.GAUNTLET:
+			_hud.set_mode_label("连战试炼 (1/2 精英热身)")
+			_gauntlet_stage = 1
+			_spawn_elite()
+
+
+func _spawn_elite() -> void:
+	var elite := ArcaneSentinel.new()
+	elite.global_position = Vector2(960.0, FLOOR_Y - 38.0)
+	_entities_root.add_child(elite)
+	elite.defeated.connect(_on_enemy_defeated)
+	CombatFeel.spawn_text(Vector2(640.0, 260.0), "精英战：踢断青金读条，注意红框挥砍!", Color(0.45, 0.94, 1.0), 1.35)
+
+
+func _spawn_major_boss() -> void:
+	var boss := VoidWeaverBoss.new()
+	boss.global_position = Vector2(1010.0, FLOOR_Y - 46.0)
+	_entities_root.add_child(boss)
+	boss.defeated.connect(_on_enemy_defeated)
+	CombatFeel.spawn_text(Vector2(640.0, 260.0), "大Boss：虚空织法者·艾尔德", Color(0.86, 0.52, 1.0), 1.45)
+
+
+func _on_enemy_defeated(enemy: EnemyBase) -> void:
+	if _player.health.is_dead:
+		return
+	if _current_mode == EncounterMode.GAUNTLET and _gauntlet_stage == 1 and enemy is ArcaneSentinel:
+		_gauntlet_stage = 2
+		_hud.set_mode_label("连战试炼 (2/2 双阶段大Boss)")
+		_player.health.heal(45.0)
+		GameEvents.player_damaged.emit(_player.health.current_hp, _player.health.max_hp)
+		CombatFeel.spawn_text(_player.global_position + Vector2(0.0, -56.0), "+45 HP 恢复!", Color(0.35, 1.0, 0.65), 1.2)
+		var t := get_tree().create_timer(1.4)
+		t.timeout.connect(func() -> void:
+			if _current_mode == EncounterMode.GAUNTLET and _gauntlet_stage == 2 and not _player.health.is_dead:
+				_spawn_major_boss()
+		)
+	elif enemy is VoidWeaverBoss or _current_mode == EncounterMode.ELITE_ONLY:
+		GameEvents.encounter_cleared.emit(enemy.display_name)
+		_hud.show_banner("试炼通过!", "已击败 %s — 按 R 重新挑战 或 1/2/3 切换试炼" % enemy.display_name)
+
+
+func _on_arena_phase_changed(new_phase: int) -> void:
+	if new_phase >= 2:
+		_set_p2_platforms_enabled(true)
+
+
+func _on_player_died() -> void:
+	_hud.show_banner("你已阵亡", "按 R 立即重开当前试炼（观察红条躲避、冲锋踢断青金条）")
+
+
+func _on_floating_text_requested(world_pos: Vector2, text: String, color: Color, scale_mult: float) -> void:
+	var ft := FloatingText.new()
+	ft.setup(world_pos, text, color, scale_mult)
+	add_child(ft)
+
+
+func _on_camera_shake_requested(intensity: float, duration: float) -> void:
+	_shake_intensity = maxf(_shake_intensity, intensity)
+	_shake_timer = maxf(_shake_timer, duration)
+
+
+func _draw() -> void:
+	# Atmospheric arena backdrop with subtle cyber-dungeon grid
+	draw_rect(Rect2(0.0, 0.0, ARENA_W, ARENA_H), Color(0.055, 0.075, 0.125))
+	var grid_col := Color(0.11, 0.16, 0.26, 0.45)
+	for x in range(64, int(ARENA_W), 64):
+		draw_line(Vector2(float(x), 0.0), Vector2(float(x), FLOOR_Y), grid_col, 1.0)
+	for y in range(64, int(FLOOR_Y), 64):
+		draw_line(Vector2(0.0, float(y)), Vector2(ARENA_W, float(y)), grid_col, 1.0)
+
+	# Side walls
+	draw_rect(Rect2(0.0, 0.0, 36.0, ARENA_H), Color(0.12, 0.17, 0.27))
+	draw_rect(Rect2(ARENA_W - 36.0, 0.0, 36.0, ARENA_H), Color(0.12, 0.17, 0.27))
+
+	# Main floor with bright top bevel
+	draw_rect(Rect2(0.0, FLOOR_Y, ARENA_W, ARENA_H - FLOOR_Y), Color(0.14, 0.19, 0.30))
+	draw_line(Vector2(36.0, FLOOR_Y), Vector2(ARENA_W - 36.0, FLOOR_Y), Color(0.36, 0.56, 0.85), 3.0)
+
+	# Mid one-way platform
+	_draw_platform_visual(Vector2(640.0, 505.0), Vector2(220.0, 16.0), Color(0.28, 0.46, 0.72))
+
+	# Phase 2 glowing floating platforms
+	if _p2_platforms_active:
+		_draw_platform_visual(Vector2(310.0, 448.0), Vector2(210.0, 16.0), Color(0.75, 0.36, 1.0))
+		_draw_platform_visual(Vector2(970.0, 448.0), Vector2(210.0, 16.0), Color(0.75, 0.36, 1.0))
+
+
+func _draw_platform_visual(center: Vector2, size: Vector2, trim: Color) -> void:
+	var rect := Rect2(center - size * 0.5, size)
+	draw_rect(rect, Color(0.15, 0.21, 0.34, 0.95))
+	draw_line(rect.position, Vector2(rect.end.x, rect.position.y), trim, 3.0)
+	draw_rect(rect, Color(trim.r, trim.g, trim.b, 0.55), false, 1.5)

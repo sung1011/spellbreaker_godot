@@ -1,0 +1,432 @@
+class_name PlayerController
+extends CharacterBody2D
+
+const MOVE_SPEED := 330.0
+const GROUND_ACCEL := 2800.0
+const AIR_ACCEL := 1850.0
+const GRAVITY := 1560.0
+const MAX_FALL_SPEED := 860.0
+const JUMP_VELOCITY := -615.0
+const DOUBLE_JUMP_VELOCITY := -545.0
+const COYOTE_TIME := 0.10
+const JUMP_BUFFER_TIME := 0.10
+
+const SHOOT_INTERVAL := 0.14
+const CHARGE_SPEED := 840.0
+const CHARGE_DURATION := 0.18
+const CHARGE_IFRAMES := 0.16
+const CHARGE_COOLDOWN := 2.5
+
+const KICK_COOLDOWN := 4.0
+const KICK_ACTIVE_TIME := 0.11
+
+const SPELL_COOLDOWN := 7.0
+const SPELL_CAST_TIME := 0.60
+const SPELL_MOVE_SCALE := 0.45
+
+var health: HealthComponent
+var status: StatusEffectComponent
+var cast_bar: CastBarComponent
+var hurtbox: HurtboxComponent
+var kick_hitbox: HitboxComponent
+var world_cast_bar: WorldCastBar
+
+var facing: int = 1
+var aim_dir: Vector2 = Vector2.RIGHT
+
+var _coyote_timer: float = 0.0
+var _jump_buffer_timer: float = 0.0
+var _jumps_left: int = 2
+
+var _shoot_timer: float = 0.0
+var _charge_cd: float = 0.0
+var _charge_timer: float = 0.0
+var _charge_dir: float = 1.0
+var _afterimages: Array[Dictionary] = []
+
+var _kick_cd: float = 0.0
+var _kick_visual_timer: float = 0.0
+
+var _spell_cd: float = 0.0
+var _shockwave_ring_timer: float = 0.0
+var _shockwave_ring_pos: Vector2 = Vector2.ZERO
+
+var _hurt_iframe_timer: float = 0.0
+var _muzzle_flash_timer: float = 0.0
+var _spell_data: SpellData
+
+
+func _ready() -> void:
+	add_to_group("player")
+	# Layer 2 = PlayerBody, Mask 1 = World ONLY (no solid enemy collision / no contact damage)
+	collision_layer = 2
+	collision_mask = 1
+
+	var body_col := CollisionShape2D.new()
+	var body_rect := RectangleShape2D.new()
+	body_rect.size = Vector2(28.0, 46.0)
+	body_col.shape = body_rect
+	add_child(body_col)
+
+	health = HealthComponent.new()
+	health.max_hp = 120.0
+	health.current_hp = 120.0
+	add_child(health)
+	health.died.connect(_on_died)
+
+	status = StatusEffectComponent.new()
+	add_child(status)
+
+	cast_bar = CastBarComponent.new()
+	add_child(cast_bar)
+	cast_bar.cast_completed.connect(_on_spell_cast_completed)
+
+	# Hurtbox: Layer 4 = PlayerHurtbox (8), Mask 0
+	hurtbox = HurtboxComponent.new()
+	hurtbox.collision_layer = 8
+	hurtbox.collision_mask = 0
+	var hurt_col := CollisionShape2D.new()
+	var hurt_rect := RectangleShape2D.new()
+	hurt_rect.size = Vector2(24.0, 42.0)
+	hurt_col.shape = hurt_rect
+	hurtbox.add_child(hurt_col)
+	add_child(hurtbox)
+	hurtbox.hit_received.connect(_on_hit_received)
+
+	# Kick Hitbox: Layer 6 = PlayerHitbox (32), Mask 5 = EnemyHurtbox (16)
+	kick_hitbox = HitboxComponent.new()
+	kick_hitbox.collision_layer = 32
+	kick_hitbox.collision_mask = 16
+	kick_hitbox.monitoring = false
+	kick_hitbox.monitorable = false
+	var kick_col := CollisionShape2D.new()
+	var kick_rect := RectangleShape2D.new()
+	kick_rect.size = Vector2(114.0, 76.0)
+	kick_col.shape = kick_rect
+	kick_col.position = Vector2(46.0, 0.0)
+	kick_hitbox.add_child(kick_col)
+	add_child(kick_hitbox)
+
+	world_cast_bar = WorldCastBar.new()
+	world_cast_bar.is_player_bar = true
+	world_cast_bar.bar_size = Vector2(106.0, 10.0)
+	world_cast_bar.position = Vector2(0.0, -44.0)
+	add_child(world_cast_bar)
+	world_cast_bar.bind(cast_bar)
+
+	_spell_data = SpellData.create(&"arcane_shockwave", "奥术震荡波", SPELL_CAST_TIME, false, 48.0, 45.0, false)
+	_spell_data.bar_color = Color(0.68, 0.42, 1.0)
+
+	GameEvents.player_interrupt_succeeded.connect(_on_interrupt_succeeded)
+	GameEvents.player_damaged.emit(health.current_hp, health.max_hp)
+
+
+func reset_for_encounter(spawn_pos: Vector2) -> void:
+	global_position = spawn_pos
+	velocity = Vector2.ZERO
+	facing = 1
+	aim_dir = Vector2.RIGHT
+	_charge_cd = 0.0
+	_charge_timer = 0.0
+	_kick_cd = 0.0
+	_kick_visual_timer = 0.0
+	_spell_cd = 0.0
+	_hurt_iframe_timer = 0.0
+	_jumps_left = 2
+	cast_bar.force_cancel()
+	kick_hitbox.disarm()
+	status.reset_all()
+	health.reset_full(120.0)
+	hurtbox.invulnerable = false
+	GameEvents.player_damaged.emit(health.current_hp, health.max_hp)
+
+
+func get_cooldown_state() -> Dictionary:
+	return {
+		"charge_cd": _charge_cd,
+		"charge_max": CHARGE_COOLDOWN,
+		"kick_cd": _kick_cd,
+		"kick_max": KICK_COOLDOWN,
+		"spell_cd": _spell_cd,
+		"spell_max": SPELL_COOLDOWN,
+		"buff_rem": status.damage_buff_remaining,
+		"buff_max": maxf(0.01, status.damage_buff_total),
+		"buff_mult": status.damage_buff_multiplier,
+	}
+
+
+func _physics_process(delta: float) -> void:
+	if health.is_dead:
+		velocity.x = move_toward(velocity.x, 0.0, 1200.0 * delta)
+		velocity.y = minf(MAX_FALL_SPEED, velocity.y + GRAVITY * delta)
+		move_and_slide()
+		queue_redraw()
+		return
+
+	_tick_timers(delta)
+	_handle_aim_and_movement(delta)
+	_handle_actions()
+	_apply_soft_enemy_separation(delta)
+	move_and_slide()
+	queue_redraw()
+
+
+func _tick_timers(delta: float) -> void:
+	_shoot_timer = maxf(0.0, _shoot_timer - delta)
+	_charge_cd = maxf(0.0, _charge_cd - delta)
+	_kick_cd = maxf(0.0, _kick_cd - delta)
+	_spell_cd = maxf(0.0, _spell_cd - delta)
+	_muzzle_flash_timer = maxf(0.0, _muzzle_flash_timer - delta)
+	_shockwave_ring_timer = maxf(0.0, _shockwave_ring_timer - delta)
+
+	if _kick_visual_timer > 0.0:
+		_kick_visual_timer -= delta
+		if _kick_visual_timer <= 0.0:
+			kick_hitbox.disarm()
+
+	if _hurt_iframe_timer > 0.0:
+		_hurt_iframe_timer = maxf(0.0, _hurt_iframe_timer - delta)
+
+	if _charge_timer > 0.0:
+		_charge_timer = maxf(0.0, _charge_timer - delta)
+		_afterimages.append({"pos": global_position, "alpha": 0.55})
+		if _charge_timer <= 0.0:
+			velocity.x *= 0.45
+
+	hurtbox.invulnerable = (_hurt_iframe_timer > 0.0) or (_charge_timer > (CHARGE_DURATION - CHARGE_IFRAMES))
+
+	for i in range(_afterimages.size() - 1, -1, -1):
+		_afterimages[i]["alpha"] -= delta * 3.2
+		if _afterimages[i]["alpha"] <= 0.0:
+			_afterimages.remove_at(i)
+
+
+func _handle_aim_and_movement(delta: float) -> void:
+	var input_x := Input.get_axis("move_left", "move_right")
+	var input_y := Input.get_axis("move_up", "move_down")
+
+	if absf(input_x) > 0.15:
+		facing = 1 if input_x > 0.0 else -1
+
+	var raw_aim := Vector2(input_x, input_y)
+	if raw_aim.length() > 0.2:
+		# Snap cleanly to 8 directions for crisp Run & Gun feel
+		var snapped_angle := roundf(raw_aim.angle() / (PI * 0.25)) * (PI * 0.25)
+		aim_dir = Vector2.RIGHT.rotated(snapped_angle)
+	else:
+		aim_dir = Vector2(float(facing), 0.0)
+
+	if is_on_floor():
+		_coyote_timer = COYOTE_TIME
+		_jumps_left = 2
+	else:
+		_coyote_timer = maxf(0.0, _coyote_timer - delta)
+
+	if Input.is_action_just_pressed("jump"):
+		if Input.is_action_pressed("move_down") and is_on_floor():
+			# Drop through one-way platforms smoothly
+			position.y += 4.0
+		else:
+			_jump_buffer_timer = JUMP_BUFFER_TIME
+	else:
+		_jump_buffer_timer = maxf(0.0, _jump_buffer_timer - delta)
+
+	if _charge_timer > 0.0:
+		velocity = Vector2(_charge_dir * CHARGE_SPEED, 0.0)
+		return
+
+	var move_scale := SPELL_MOVE_SCALE if cast_bar.is_casting else 1.0
+	var target_vx := input_x * MOVE_SPEED * move_scale
+	var accel := GROUND_ACCEL if is_on_floor() else AIR_ACCEL
+	velocity.x = move_toward(velocity.x, target_vx, accel * delta)
+
+	if _jump_buffer_timer > 0.0:
+		if _coyote_timer > 0.0:
+			velocity.y = JUMP_VELOCITY
+			_coyote_timer = 0.0
+			_jump_buffer_timer = 0.0
+			_jumps_left = 1
+		elif _jumps_left > 0:
+			velocity.y = DOUBLE_JUMP_VELOCITY
+			_jump_buffer_timer = 0.0
+			_jumps_left -= 1
+
+	if Input.is_action_just_released("jump") and velocity.y < -120.0:
+		velocity.y *= 0.48
+
+	var grav_scale := 0.55 if (cast_bar.is_casting and velocity.y > 0.0) else 1.0
+	velocity.y = minf(MAX_FALL_SPEED, velocity.y + GRAVITY * grav_scale * delta)
+
+
+func _handle_actions() -> void:
+	# 1. Charge (can cancel own cast to dodge emergency mechanics)
+	if Input.is_action_just_pressed("charge") and _charge_cd <= 0.0 and _charge_timer <= 0.0:
+		if cast_bar.is_casting:
+			cast_bar.force_cancel()
+		var dir := Input.get_axis("move_left", "move_right")
+		_charge_dir = (1.0 if dir > 0.0 else -1.0) if absf(dir) > 0.1 else float(facing)
+		facing = int(_charge_dir)
+		_charge_timer = CHARGE_DURATION
+		_charge_cd = CHARGE_COOLDOWN
+		SfxSynth.play(&"charge", 0.04)
+		return
+
+	# 2. Interrupt Kick (fast, reactive)
+	if Input.is_action_just_pressed("interrupt") and _kick_cd <= 0.0:
+		if cast_bar.is_casting:
+			cast_bar.force_cancel()
+		_perform_interrupt_kick()
+
+	# 3. Cast Spell (Arcane Shockwave - Stun & Heavy Stagger)
+	if Input.is_action_just_pressed("cast_spell") and _spell_cd <= 0.0 and not cast_bar.is_casting and _charge_timer <= 0.0:
+		cast_bar.start_cast(_spell_data)
+		SfxSynth.play(&"cast_interruptible", 0.03, -4.0)
+
+	# 4. Run & Gun Primary Fire
+	if Input.is_action_pressed("shoot") and _shoot_timer <= 0.0 and not cast_bar.is_casting and _charge_timer <= 0.0:
+		_fire_primary_shot()
+
+
+func _fire_primary_shot() -> void:
+	_shoot_timer = SHOOT_INTERVAL
+	_muzzle_flash_timer = 0.06
+	var dmg := 12.0 * status.damage_buff_multiplier
+	var atk := CombatAttack.make(dmg, self, 2.5, false, 0.0, aim_dir * 40.0, &"player_shot")
+	var bullet := ProjectileBullet.new()
+	var muzzle := global_position + aim_dir * 22.0 + Vector2(0.0, -4.0)
+	var col := Color(1.0, 0.88, 0.35) if status.damage_buff_remaining > 0.0 else Color(0.28, 0.92, 1.0)
+	bullet.configure(muzzle, aim_dir, 820.0, atk, true, col, 5.5, 1.4)
+	get_parent().add_child(bullet)
+	SfxSynth.play(&"shoot", 0.08, -4.0)
+
+
+func _perform_interrupt_kick() -> void:
+	_kick_cd = KICK_COOLDOWN
+	_kick_visual_timer = KICK_ACTIVE_TIME
+	kick_hitbox.scale.x = float(facing)
+	var dmg := 18.0 * status.damage_buff_multiplier
+	var atk := CombatAttack.make(dmg, self, 12.0, true, 0.0, Vector2(float(facing) * 180.0, -60.0), &"interrupt_kick")
+	kick_hitbox.arm(atk)
+	SfxSynth.play(&"kick", 0.06)
+
+
+func _on_spell_cast_completed(_spell: SpellData) -> void:
+	_spell_cd = SPELL_COOLDOWN
+	_shockwave_ring_timer = 0.35
+	_shockwave_ring_pos = global_position + Vector2(float(facing) * 28.0, 0.0)
+	var dmg := _spell_data.damage * status.damage_buff_multiplier
+	var atk := CombatAttack.make(dmg, self, _spell_data.stagger_on_interrupt, true, 1.8, Vector2(float(facing) * 120.0, -80.0), &"arcane_shockwave")
+
+	# Direct AoE check against all enemy hurtboxes within radius (instant crisp shockwave)
+	var radius := 210.0
+	for enemy in get_tree().get_nodes_in_group("enemies"):
+		if not is_instance_valid(enemy):
+			continue
+		if enemy.global_position.distance_to(_shockwave_ring_pos) <= radius:
+			var enemy_hurtbox := enemy.get_node_or_null("HurtboxComponent") as HurtboxComponent
+			if enemy_hurtbox != null:
+				enemy_hurtbox.receive_hit(atk)
+
+	SfxSynth.play(&"stun", 0.04, 2.0)
+	CombatFeel.hitstop(0.055, 0.08)
+	CombatFeel.shake(8.0, 0.22)
+
+
+func _on_interrupt_succeeded(_target: Node2D, _spell_name: String) -> void:
+	# Core WoW/Action dopamine loop: reset Charge CD + grant +25% damage buff for 3.0s
+	_charge_cd = 0.0
+	status.apply_damage_buff(1.25, 3.0)
+	CombatFeel.spawn_text(global_position + Vector2(0.0, -62.0), "冲锋重置! +25% 伤害", Color(0.35, 1.0, 0.72), 1.05)
+
+
+func _on_hit_received(attack: CombatAttack) -> void:
+	var dealt := health.apply_damage(attack.damage)
+	if dealt <= 0.0:
+		return
+	if cast_bar.is_casting:
+		cast_bar.force_cancel()
+	_hurt_iframe_timer = 0.75
+	velocity += attack.knockback
+	SfxSynth.play(&"player_hurt", 0.05, 1.5)
+	CombatFeel.hitstop(0.05, 0.08)
+	CombatFeel.shake(9.0, 0.24)
+	CombatFeel.spawn_text(global_position + Vector2(0.0, -34.0), "-%d" % int(roundf(dealt)), Color(1.0, 0.32, 0.42), 1.1)
+	GameEvents.player_damaged.emit(health.current_hp, health.max_hp)
+
+
+func _on_died() -> void:
+	cast_bar.force_cancel()
+	kick_hitbox.disarm()
+	CombatFeel.shake(12.0, 0.35)
+	GameEvents.player_died.emit()
+
+
+func _apply_soft_enemy_separation(delta: float) -> void:
+	# Soft pushback prevents sitting dead-center inside an enemy while preserving ZERO contact damage
+	if _charge_timer > 0.0:
+		return
+	for enemy in get_tree().get_nodes_in_group("enemies"):
+		if not is_instance_valid(enemy) or not (enemy is Node2D):
+			continue
+		var enemy_2d := enemy as Node2D
+		var diff: Vector2 = global_position - enemy_2d.global_position
+		if absf(diff.x) < 34.0 and absf(diff.y) < 42.0:
+			var push_dir := -1.0 if diff.x < 0.0 else 1.0
+			if absf(diff.x) < 2.0:
+				push_dir = -float(facing)
+			velocity.x += push_dir * 480.0 * delta
+
+
+func _draw() -> void:
+	# Charge afterimages
+	for ghost in _afterimages:
+		var offset: Vector2 = ghost["pos"] - global_position
+		var a: float = ghost["alpha"]
+		draw_rect(Rect2(offset + Vector2(-14.0, -23.0), Vector2(28.0, 46.0)), Color(0.2, 0.85, 1.0, a * 0.45))
+
+	# Expanding Arcane Shockwave ring
+	if _shockwave_ring_timer > 0.0:
+		var t := 1.0 - (_shockwave_ring_timer / 0.35)
+		var ring_offset := _shockwave_ring_pos - global_position
+		var r := lerpf(24.0, 210.0, t)
+		var alpha := clampf(1.0 - t, 0.0, 1.0)
+		draw_circle(ring_offset, r, Color(0.62, 0.34, 1.0, alpha * 0.16))
+		draw_arc(ring_offset, r, 0.0, TAU, 48, Color(0.75, 0.55, 1.0, alpha * 0.95), 4.0)
+
+	# Blink during hurt i-frames
+	if _hurt_iframe_timer > 0.0 and int(Time.get_ticks_msec() / 60) % 2 == 0:
+		return
+
+	# Empowered interrupt aura
+	if status.damage_buff_remaining > 0.0:
+		draw_arc(Vector2.ZERO, 30.0, 0.0, TAU, 32, Color(1.0, 0.84, 0.25, 0.7), 2.5)
+
+	# Casting aura
+	if cast_bar.is_casting:
+		var p := cast_bar.get_progress()
+		draw_arc(Vector2.ZERO, lerpf(38.0, 22.0, p), 0.0, TAU, 32, Color(0.72, 0.45, 1.0, 0.85), 2.5)
+
+	# Player body (stylized cyber-knight silhouette)
+	var body_col := Color(0.25, 0.82, 0.98) if not health.is_dead else Color(0.45, 0.48, 0.55)
+	if _charge_timer > 0.0:
+		body_col = Color(0.75, 0.98, 1.0)
+	draw_rect(Rect2(-14.0, -23.0, 28.0, 46.0), body_col)
+	draw_rect(Rect2(-14.0, -23.0, 28.0, 46.0), Color.WHITE, false, 2.0)
+
+	# Glowing visor indicating facing direction
+	var visor_x := 2.0 if facing > 0 else -12.0
+	draw_rect(Rect2(visor_x, -17.0, 10.0, 6.0), Color(1.0, 0.95, 0.55))
+
+	# Arm cannon pointing in aim_dir
+	var gun_end := aim_dir * 22.0 + Vector2(0.0, -4.0)
+	draw_line(Vector2(0.0, -4.0), gun_end, Color(0.88, 0.95, 1.0), 5.0)
+	if _muzzle_flash_timer > 0.0:
+		draw_circle(gun_end, 7.0, Color(1.0, 0.95, 0.65, 0.9))
+
+	# Interrupt Kick visual slash arc
+	if _kick_visual_timer > 0.0:
+		var slash_center := Vector2(float(facing) * 44.0, 0.0)
+		var start_a := -0.9 if facing > 0 else PI - 0.9
+		var end_a := 0.9 if facing > 0 else PI + 0.9
+		draw_arc(slash_center, 44.0, start_a, end_a, 18, Color(1.0, 0.88, 0.28, 0.95), 7.0)
+		draw_arc(slash_center, 36.0, start_a, end_a, 16, Color(0.35, 0.95, 1.0, 0.85), 4.0)

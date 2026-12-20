@@ -1,0 +1,187 @@
+class_name CombatHUD
+extends CanvasLayer
+
+var _player: PlayerController = null
+var _boss: EnemyBase = null
+var _mode_label: String = "连战试炼 (精英 -> 双阶段大Boss)"
+var _banner_title: String = ""
+var _banner_sub: String = ""
+var _canvas: Control = null
+
+
+func _ready() -> void:
+	_canvas = Control.new()
+	_canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_canvas.draw.connect(_on_canvas_draw)
+	add_child(_canvas)
+
+	GameEvents.boss_registered.connect(_on_boss_registered)
+	GameEvents.boss_unregistered.connect(_on_boss_unregistered)
+
+
+func bind_player(player: PlayerController) -> void:
+	_player = player
+
+
+func set_mode_label(label: String) -> void:
+	_mode_label = label
+
+
+func show_banner(title: String, subtitle: String) -> void:
+	_banner_title = title
+	_banner_sub = subtitle
+
+
+func clear_banner() -> void:
+	_banner_title = ""
+	_banner_sub = ""
+
+
+func _process(_delta: float) -> void:
+	if _canvas != null:
+		_canvas.queue_redraw()
+
+
+func _on_boss_registered(boss: Node2D) -> void:
+	if boss is EnemyBase:
+		_boss = boss as EnemyBase
+
+
+func _on_boss_unregistered(boss: Node2D) -> void:
+	if _boss == boss:
+		_boss = null
+
+
+func _on_canvas_draw() -> void:
+	var font := ThemeDB.fallback_font
+	if font == null:
+		return
+
+	_draw_player_panel(font)
+	_draw_boss_panel(font)
+	_draw_mode_panel(font)
+	_draw_controls_footer(font)
+	_draw_center_banner(font)
+
+
+func _draw_player_panel(font: Font) -> void:
+	if _player == null or not is_instance_valid(_player):
+		return
+
+	var base := Vector2(22.0, 20.0)
+	# Player HP bar
+	var hp_rect := Rect2(base, Vector2(236.0, 18.0))
+	_canvas.draw_rect(hp_rect.grow(2.0), Color(0.05, 0.07, 0.12, 0.9))
+	var hp_ratio := _player.health.get_ratio()
+	var hp_col := Color(0.22, 0.86, 0.56) if hp_ratio > 0.35 else Color(0.96, 0.28, 0.36)
+	_canvas.draw_rect(Rect2(hp_rect.position, Vector2(hp_rect.size.x * hp_ratio, hp_rect.size.y)), hp_col)
+	_canvas.draw_rect(hp_rect, Color(0.75, 0.85, 0.98, 0.8), false, 1.5)
+	_canvas.draw_string(
+		font,
+		base + Vector2(8.0, 14.0),
+		"HP  %d / %d" % [int(ceilf(_player.health.current_hp)), int(_player.health.max_hp)],
+		HORIZONTAL_ALIGNMENT_LEFT,
+		-1,
+		12,
+		Color.WHITE
+	)
+
+	# 3 Cooldown skill boxes
+	var cds := _player.get_cooldown_state()
+	var skills := [
+		{"name": "冲锋", "key": "Shift/K", "cd": cds["charge_cd"], "max": cds["charge_max"], "col": Color(0.24, 0.85, 1.0)},
+		{"name": "打断踢", "key": "L/右键", "cd": cds["kick_cd"], "max": cds["kick_max"], "col": Color(1.0, 0.84, 0.24)},
+		{"name": "击晕波", "key": "Q/U", "cd": cds["spell_cd"], "max": cds["spell_max"], "col": Color(0.72, 0.45, 1.0)},
+	]
+
+	for i in skills.size():
+		var s: Dictionary = skills[i]
+		var box := Rect2(base + Vector2(i * 82.0, 28.0), Vector2(74.0, 44.0))
+		var cd_val: float = s["cd"]
+		var cd_max: float = maxf(0.01, s["max"])
+		var ready := cd_val <= 0.0
+		var col: Color = s["col"]
+
+		_canvas.draw_rect(box, Color(0.07, 0.09, 0.16, 0.92))
+		if ready:
+			_canvas.draw_rect(box, Color(col.r, col.g, col.b, 0.22))
+			_canvas.draw_rect(box, col, false, 2.0)
+		else:
+			var frac := clampf(cd_val / cd_max, 0.0, 1.0)
+			_canvas.draw_rect(Rect2(box.position.x, box.position.y + box.size.y * (1.0 - frac), box.size.x, box.size.y * frac), Color(0.0, 0.0, 0.0, 0.55))
+			_canvas.draw_rect(box, Color(0.4, 0.46, 0.58, 0.7), false, 1.5)
+
+		_canvas.draw_string(font, box.position + Vector2(0.0, 16.0), s["name"], HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 12, Color.WHITE if ready else Color(0.62, 0.66, 0.74))
+		var sub_txt: String = s["key"] if ready else "%.1fs" % cd_val
+		var sub_col := col if ready else Color(1.0, 0.72, 0.35)
+		_canvas.draw_string(font, box.position + Vector2(0.0, 34.0), sub_txt, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 11, sub_col)
+
+	# Interrupt Damage Buff Bar
+	var buff_rem: float = cds["buff_rem"]
+	if buff_rem > 0.0:
+		var b_rect := Rect2(base + Vector2(0.0, 80.0), Vector2(236.0, 16.0))
+		_canvas.draw_rect(b_rect, Color(0.1, 0.09, 0.04, 0.9))
+		_canvas.draw_rect(Rect2(b_rect.position, Vector2(b_rect.size.x * (buff_rem / cds["buff_max"]), b_rect.size.y)), Color(1.0, 0.82, 0.22))
+		_canvas.draw_rect(b_rect, Color(1.0, 0.95, 0.55), false, 1.5)
+		_canvas.draw_string(font, b_rect.position + Vector2(6.0, 12.5), "断法增伤 +25%%  %.1fs" % buff_rem, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.06, 0.06, 0.08))
+
+
+func _draw_boss_panel(font: Font) -> void:
+	if _boss == null or not is_instance_valid(_boss) or _boss.health.is_dead:
+		return
+
+	var bar_w := 480.0
+	var start_x := (1280.0 - bar_w) * 0.5
+	var hp_rect := Rect2(start_x, 28.0, bar_w, 18.0)
+
+	_canvas.draw_string(font, Vector2(start_x, 22.0), _boss.display_name, HORIZONTAL_ALIGNMENT_CENTER, bar_w, 15, Color(0.95, 0.92, 1.0))
+	_canvas.draw_rect(hp_rect.grow(2.0), Color(0.06, 0.07, 0.12, 0.92))
+	_canvas.draw_rect(Rect2(hp_rect.position, Vector2(hp_rect.size.x * _boss.health.get_ratio(), hp_rect.size.y)), Color(0.86, 0.2, 0.38))
+	# 50% Phase 2 threshold marker
+	var mid_x := start_x + bar_w * 0.5
+	_canvas.draw_line(Vector2(mid_x, hp_rect.position.y), Vector2(mid_x, hp_rect.end.y), Color(1.0, 0.92, 0.5, 0.85), 2.0)
+	_canvas.draw_rect(hp_rect, Color(0.88, 0.72, 0.98, 0.85), false, 1.5)
+
+	# Stagger (破防) bar underneath
+	var st_rect := Rect2(start_x + 40.0, 50.0, bar_w - 80.0, 9.0)
+	_canvas.draw_rect(st_rect.grow(1.5), Color(0.06, 0.07, 0.12, 0.9))
+	if _boss.stagger.is_staggered:
+		_canvas.draw_rect(st_rect, Color(1.0, 0.84, 0.24))
+		_canvas.draw_string(font, Vector2(start_x, 73.0), "★ 破防眩晕中 — 承受 1.5x 伤害! ★", HORIZONTAL_ALIGNMENT_CENTER, bar_w, 12, Color(1.0, 0.88, 0.3))
+	else:
+		_canvas.draw_rect(Rect2(st_rect.position, Vector2(st_rect.size.x * _boss.stagger.get_ratio(), st_rect.size.y)), Color(0.88, 0.93, 1.0))
+		_canvas.draw_rect(st_rect, Color(0.65, 0.72, 0.85, 0.8), false, 1.0)
+
+
+func _draw_mode_panel(font: Font) -> void:
+	var panel := Rect2(956.0, 18.0, 304.0, 62.0)
+	_canvas.draw_rect(panel, Color(0.06, 0.08, 0.14, 0.82))
+	_canvas.draw_rect(panel, Color(0.28, 0.42, 0.65, 0.7), false, 1.5)
+	_canvas.draw_string(font, panel.position + Vector2(10.0, 18.0), "当前: %s" % _mode_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.45, 0.92, 1.0))
+	_canvas.draw_string(font, panel.position + Vector2(10.0, 36.0), "[1] 精英小Boss  [2] 大Boss  [3] 连战  [R] 重开", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.82, 0.88, 0.96))
+	_canvas.draw_string(font, panel.position + Vector2(10.0, 53.0), "规则: 无接触掉血 | 青金条=可打断 | 红条=需走位", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.86, 0.35))
+
+
+func _draw_controls_footer(font: Font) -> void:
+	var strip := Rect2(140.0, 686.0, 1000.0, 24.0)
+	_canvas.draw_rect(strip, Color(0.05, 0.07, 0.12, 0.78))
+	_canvas.draw_string(
+		font,
+		strip.position + Vector2(0.0, 16.0),
+		"A/D 移动  |  Space 跳跃(二段跳/S+Space下穿平台)  |  J/左键 8向射击  |  Shift/K 冲锋(无敌)  |  L/右键 打断踢  |  Q/U 读条击晕波",
+		HORIZONTAL_ALIGNMENT_CENTER,
+		strip.size.x,
+		11,
+		Color(0.78, 0.84, 0.94)
+	)
+
+
+func _draw_center_banner(font: Font) -> void:
+	if _banner_title.is_empty():
+		return
+	var box := Rect2(360.0, 250.0, 560.0, 132.0)
+	_canvas.draw_rect(box, Color(0.05, 0.07, 0.13, 0.92))
+	_canvas.draw_rect(box, Color(0.35, 0.88, 1.0), false, 2.5)
+	_canvas.draw_string(font, box.position + Vector2(0.0, 56.0), _banner_title, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 26, Color(1.0, 0.9, 0.38))
+	_canvas.draw_string(font, box.position + Vector2(0.0, 96.0), _banner_sub, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 14, Color.WHITE)
