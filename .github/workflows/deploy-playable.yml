@@ -1,0 +1,117 @@
+name: Build & Deploy Playable Web Demo (GitHub Pages)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      GODOT_VERSION: 4.4.1-stable
+      GODOT_TEMPLATE_DIR: 4.4.1.stable
+      GODOT_BIN: Godot_v4.4.1-stable_linux.x86_64
+      GODOT_TPZ: Godot_v4.4.1-stable_export_templates.tpz
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache Godot 4.4.1 binary
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/godot
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
+
+      - name: Install Godot 4.4.1
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.local/godot
+          curl -fsSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/${GODOT_BIN}.zip" -o /tmp/godot.zip
+          unzip -o /tmp/godot.zip -d ~/.local/godot
+          chmod +x ~/.local/godot/${GODOT_BIN}
+
+      - name: Cache Godot 4.4.1 Export Templates
+        id: templates-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates/${{ env.GODOT_TEMPLATE_DIR }}
+          key: godot-templates-${{ env.GODOT_VERSION }}-web-win-linux
+
+      - name: Install Godot 4.4.1 Export Templates
+        if: steps.templates-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}
+          curl -fsSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/${GODOT_TPZ}" -o /tmp/templates.tpz
+          unzip -o -j /tmp/templates.tpz \
+            "templates/version.txt" \
+            "templates/web_nothreads_release.zip" \
+            "templates/web_nothreads_debug.zip" \
+            "templates/windows_release_x86_64*.exe" \
+            "templates/linux_release.x86_64" \
+            -d ~/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}
+          rm -f /tmp/templates.tpz
+          ls -lh ~/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}
+
+      - name: Import Godot project
+        run: ~/.local/godot/${GODOT_BIN} --headless --path . --import
+
+      - name: Run Smoke & Unit Tests before export
+        run: |
+          ~/.local/godot/${GODOT_BIN} --headless --path . res://tests/smoke_test.tscn
+          ~/.local/godot/${GODOT_BIN} --headless --path . res://tests/unit_tests.tscn
+
+      - name: Export Web (HTML5) build
+        run: |
+          mkdir -p build/web
+          ~/.local/godot/${GODOT_BIN} --headless --path . --export-release "Web (HTML5)" build/web/index.html
+          touch build/web/.nojekyll
+          ls -lh build/web
+
+      - name: Export Windows & Linux builds
+        run: |
+          mkdir -p build/windows build/linux
+          ~/.local/godot/${GODOT_BIN} --headless --path . --export-release "Windows Desktop" build/windows/Spellbreaker.exe
+          ~/.local/godot/${GODOT_BIN} --headless --path . --export-release "Linux" build/linux/Spellbreaker.x86_64
+          chmod +x build/linux/Spellbreaker.x86_64
+          ls -lh build/windows build/linux
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Web build to GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+      - name: Upload downloadable build artifacts (Web / Windows / Linux)
+        uses: actions/upload-artifact@v4
+        with:
+          name: spellbreaker-v0.8-builds
+          path: |
+            build/web
+            build/windows
+            build/linux
+          retention-days: 30
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
