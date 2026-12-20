@@ -19,6 +19,10 @@ func _init() -> void:
 	immune_to_hard_stun = true
 	is_main_boss = false
 	body_size = Vector2(48.0, 66.0)
+	sprite_path = "res://assets/sprites/twin_luna.png"
+	sprite_scale = Vector2(0.80, 0.80)
+	sprite_offset = Vector2(0.0, -10.0)
+	is_floating = true
 
 
 func _on_enemy_ready() -> void:
@@ -95,21 +99,5 @@ func _on_interrupted_penalty(spell: SpellData) -> void:
 
 
 func _draw() -> void:
-	var col := Color(0.46, 0.22, 0.72)
-	if sol_boss != null and is_instance_valid(sol_boss) and sol_boss.stagger.is_staggered:
-		col = Color(0.55, 0.48, 0.34)
-	if _hit_flash_timer > 0.0:
-		col = Color.WHITE
-
-	# Crescent moon halo + geometric caster body
-	draw_arc(Vector2(0.0, -40.0), 14.0, 0.3, PI * 1.7, 24, Color(0.88, 0.62, 1.0), 3.5)
-	var poly := PackedVector2Array([
-		Vector2(0.0, -32.0),
-		Vector2(22.0, -4.0),
-		Vector2(16.0, 32.0),
-		Vector2(-16.0, 32.0),
-		Vector2(-22.0, -4.0),
-	])
-	draw_colored_polygon(poly, col)
-	draw_polyline(poly + PackedVector2Array([poly[0]]), Color(0.88, 0.64, 1.0), 2.5, true)
-	draw_circle(Vector2(0.0, -10.0), 6.0, Color(1.0, 0.95, 0.65))
+	draw_arc(Vector2(0.0, -8.0), 46.0, 0.0, TAU, 32, Color(0.55, 0.85, 1.0, 0.24), 2.5)
+	_draw_status_overlays()

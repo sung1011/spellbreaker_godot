@@ -19,6 +19,10 @@ func _init() -> void:
 	immune_to_hard_stun = false
 	is_main_boss = false
 	body_size = Vector2(36.0, 50.0)
+	sprite_path = "res://assets/sprites/prayer_priest.png"
+	sprite_scale = Vector2(0.76, 0.76)
+	sprite_offset = Vector2(0.0, -4.0)
+	is_floating = true
 
 
 func _on_enemy_ready() -> void:
@@ -46,19 +50,5 @@ func _on_interrupted_penalty(_spell: SpellData) -> void:
 
 func _draw() -> void:
 	var pulse := 0.5 + 0.5 * sin(_bob_time * 3.0)
-	var col := Color(0.88, 0.72, 0.28).lerp(Color(0.28, 0.92, 1.0), pulse * 0.4)
-	if _hit_flash_timer > 0.0:
-		col = Color.WHITE
-
-	# Sanctum acolyte silhouette
-	draw_circle(Vector2.ZERO, 30.0 + pulse * 4.0, Color(1.0, 0.88, 0.36, 0.16))
-	var poly := PackedVector2Array([
-		Vector2(0.0, -26.0),
-		Vector2(18.0, 0.0),
-		Vector2(14.0, 24.0),
-		Vector2(-14.0, 24.0),
-		Vector2(-18.0, 0.0),
-	])
-	draw_colored_polygon(poly, col.darkened(0.15))
-	draw_polyline(poly + PackedVector2Array([poly[0]]), Color(1.0, 0.94, 0.55), 2.5, true)
+	draw_circle(Vector2.ZERO, 32.0 + pulse * 5.0, Color(1.0, 0.88, 0.36, 0.14))
 	_draw_status_overlays()

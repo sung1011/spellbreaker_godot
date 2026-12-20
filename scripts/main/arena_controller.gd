@@ -6,6 +6,9 @@ enum EncounterMode { ELITE_ONLY, BOSS_ONLY, GAUNTLET, VAELK_ONLY, RAGG_ONLY, TRA
 const FLOOR_Y := 638.0
 const ARENA_W := 1280.0
 const ARENA_H := 720.0
+const TEX_ARENA_BG := preload("res://assets/backgrounds/sanctum_arena_bg.jpg")
+const TEX_PLAT_MID := preload("res://assets/env/platform_mid.png")
+const TEX_PLAT_P2 := preload("res://assets/env/platform_p2.png")
 
 var _camera: Camera2D
 var _player: PlayerController
@@ -22,6 +25,8 @@ var _current_mode: EncounterMode = EncounterMode.GAUNTLET
 var _gauntlet_stage: int = 0
 var _shake_intensity: float = 0.0
 var _shake_timer: float = 0.0
+var _env_time: float = 0.0
+var _ambient_motes: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -159,6 +164,27 @@ func _return_to_lobby() -> void:
 
 
 func _process(delta: float) -> void:
+	_env_time += delta
+	if _ambient_motes.is_empty():
+		for i in range(32):
+			_ambient_motes.append({
+				"pos": Vector2(randf_range(50.0, ARENA_W - 50.0), randf_range(40.0, FLOOR_Y - 12.0)),
+				"vy": randf_range(-22.0, -8.0),
+				"drift": randf_range(0.5, 1.8),
+				"phase": randf_range(0.0, TAU),
+				"r": randf_range(1.4, 3.2),
+				"col": Color(0.36, 0.88, 1.0) if (i % 3 != 0) else Color(1.0, 0.84, 0.42),
+			})
+	for mote: Dictionary in _ambient_motes:
+		var p: Vector2 = mote["pos"]
+		p.y += float(mote["vy"]) * delta
+		p.x += sin(_env_time * float(mote["drift"]) + float(mote["phase"])) * 10.0 * delta
+		if p.y < 24.0:
+			p.y = FLOOR_Y - 8.0
+			p.x = randf_range(50.0, ARENA_W - 50.0)
+		mote["pos"] = p
+	queue_redraw()
+
 	if _shake_timer > 0.0:
 		_shake_timer -= delta
 		var mag := _shake_intensity * maxf(0.0, _shake_timer / 0.25)
@@ -471,33 +497,46 @@ func _on_camera_shake_requested(intensity: float, duration: float) -> void:
 
 
 func _draw() -> void:
-	# Atmospheric arena backdrop with subtle cyber-dungeon grid
-	draw_rect(Rect2(0.0, 0.0, ARENA_W, ARENA_H), Color(0.055, 0.075, 0.125))
-	var grid_col := Color(0.11, 0.16, 0.26, 0.45)
-	for x in range(64, int(ARENA_W), 64):
-		draw_line(Vector2(float(x), 0.0), Vector2(float(x), FLOOR_Y), grid_col, 1.0)
-	for y in range(64, int(FLOOR_Y), 64):
-		draw_line(Vector2(0.0, float(y)), Vector2(ARENA_W, float(y)), grid_col, 1.0)
+	# High-craft Gothic-Arcane Sanctum Cathedral backdrop aligned to FLOOR_Y
+	draw_texture_rect(TEX_ARENA_BG, Rect2(0.0, 0.0, ARENA_W, ARENA_H), false)
 
-	# Side walls
-	draw_rect(Rect2(0.0, 0.0, 36.0, ARENA_H), Color(0.12, 0.17, 0.27))
-	draw_rect(Rect2(ARENA_W - 36.0, 0.0, 36.0, ARENA_H), Color(0.12, 0.17, 0.27))
+	# Subtle breathing arcane aura over the distant stained-glass rose window
+	var rose_pulse := 0.5 + 0.5 * sin(_env_time * 1.4)
+	draw_circle(Vector2(640.0, 325.0), 145.0, Color(0.24, 0.72, 1.0, 0.04 + 0.03 * rose_pulse))
 
-	# Main floor with bright top bevel
-	draw_rect(Rect2(0.0, FLOOR_Y, ARENA_W, ARENA_H - FLOOR_Y), Color(0.14, 0.19, 0.30))
-	draw_line(Vector2(36.0, FLOOR_Y), Vector2(ARENA_W - 36.0, FLOOR_Y), Color(0.36, 0.56, 0.85), 3.0)
+	# Soft atmospheric ground mist right above the carved stone floor
+	draw_rect(Rect2(36.0, FLOOR_Y - 34.0, ARENA_W - 72.0, 34.0), Color(0.14, 0.22, 0.38, 0.14))
 
-	# Mid one-way platform
-	_draw_platform_visual(Vector2(640.0, 505.0), Vector2(220.0, 16.0), Color(0.28, 0.46, 0.72))
+	# Drifting luminous mana motes & embers
+	for mote: Dictionary in _ambient_motes:
+		var mp: Vector2 = mote["pos"]
+		var mr: float = mote["r"]
+		var mc: Color = mote["col"]
+		var tw := 0.45 + 0.55 * sin(_env_time * 3.0 + float(mote["phase"]))
+		draw_circle(mp, mr * 2.2, Color(mc.r, mc.g, mc.b, 0.14 * tw))
+		draw_circle(mp, mr, Color(mc.r, mc.g, mc.b, 0.65 * tw))
 
-	# Phase 2 glowing floating platforms
+	# Subtle dark obsidian arena edge framing (leaves cathedral architecture visible)
+	draw_rect(Rect2(0.0, 0.0, 32.0, ARENA_H), Color(0.04, 0.05, 0.09, 0.86))
+	draw_line(Vector2(32.0, 0.0), Vector2(32.0, FLOOR_Y), Color(0.32, 0.48, 0.72, 0.45), 2.0)
+	draw_rect(Rect2(ARENA_W - 32.0, 0.0, 32.0, ARENA_H), Color(0.04, 0.05, 0.09, 0.86))
+	draw_line(Vector2(ARENA_W - 32.0, 0.0), Vector2(ARENA_W - 32.0, FLOOR_Y), Color(0.32, 0.48, 0.72, 0.45), 2.0)
+
+	# Crisp luminous combat floor contact line on top of painted stone deck
+	draw_line(Vector2(32.0, FLOOR_Y), Vector2(ARENA_W - 32.0, FLOOR_Y), Color(0.36, 0.72, 0.96, 0.55), 2.0)
+
+	# Sculpted hovering mid one-way platform
+	_draw_platform_visual(Vector2(640.0, 505.0), Vector2(240.0, 68.0), TEX_PLAT_MID, Color(0.28, 0.82, 1.0))
+
+	# Phase 2 glowing violet floating platforms
 	if _p2_platforms_active:
-		_draw_platform_visual(Vector2(310.0, 448.0), Vector2(210.0, 16.0), Color(0.75, 0.36, 1.0))
-		_draw_platform_visual(Vector2(970.0, 448.0), Vector2(210.0, 16.0), Color(0.75, 0.36, 1.0))
+		_draw_platform_visual(Vector2(310.0, 448.0), Vector2(230.0, 68.0), TEX_PLAT_P2, Color(0.82, 0.42, 1.0))
+		_draw_platform_visual(Vector2(970.0, 448.0), Vector2(230.0, 68.0), TEX_PLAT_P2, Color(0.82, 0.42, 1.0))
 
 
-func _draw_platform_visual(center: Vector2, size: Vector2, trim: Color) -> void:
-	var rect := Rect2(center - size * 0.5, size)
-	draw_rect(rect, Color(0.15, 0.21, 0.34, 0.95))
-	draw_line(rect.position, Vector2(rect.end.x, rect.position.y), trim, 3.0)
-	draw_rect(rect, Color(trim.r, trim.g, trim.b, 0.55), false, 1.5)
+func _draw_platform_visual(center: Vector2, draw_size: Vector2, tex: Texture2D, glow_col: Color) -> void:
+	var hover := sin(_env_time * 2.6 + center.x * 0.01) * 2.0
+	var rect := Rect2(Vector2(center.x - draw_size.x * 0.5, center.y - 17.0 + hover), draw_size)
+	# Subtle light cone beneath floating rune platform
+	draw_circle(Vector2(center.x, center.y + 18.0 + hover), 42.0, Color(glow_col.r, glow_col.g, glow_col.b, 0.12))
+	draw_texture_rect(tex, rect, false)

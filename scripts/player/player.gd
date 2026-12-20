@@ -68,6 +68,20 @@ var _hurt_iframe_timer: float = 0.0
 var _muzzle_flash_timer: float = 0.0
 var _spell_data: SpellData
 
+const COMBAT_FX_SHADER := preload("res://assets/shaders/sprite_combat_fx.gdshader")
+const TEX_IDLE := preload("res://assets/sprites/player_idle.png")
+const TEX_RUN1 := preload("res://assets/sprites/player_run1.png")
+const TEX_RUN2 := preload("res://assets/sprites/player_run2.png")
+const TEX_JUMP := preload("res://assets/sprites/player_jump.png")
+const TEX_DASH := preload("res://assets/sprites/player_dash.png")
+
+var _sprite: Sprite2D = null
+var _sprite_mat: ShaderMaterial = null
+var _anim_clock: float = 0.0
+var _was_on_floor: bool = true
+var _squash_scale: Vector2 = Vector2.ONE
+var _scarf_points: Array[Vector2] = []
+
 var _active_kick_cd_max: float = KICK_COOLDOWN
 var _active_shoot_interval: float = SHOOT_INTERVAL
 var _active_bullet_dmg_mult: float = 1.0
@@ -135,10 +149,25 @@ func _ready() -> void:
 	kick_hitbox.add_child(kick_col)
 	add_child(kick_hitbox)
 
+	_sprite = Sprite2D.new()
+	_sprite.name = "PlayerSprite"
+	_sprite.texture = TEX_IDLE
+	_sprite.position = Vector2(0.0, -4.0)
+	_sprite.scale = Vector2(0.70, 0.70)
+	_sprite.z_index = 4
+	_sprite_mat = ShaderMaterial.new()
+	_sprite_mat.shader = COMBAT_FX_SHADER
+	_sprite.material = _sprite_mat
+	add_child(_sprite)
+
+	for i in range(6):
+		_scarf_points.append(global_position)
+
 	world_cast_bar = WorldCastBar.new()
 	world_cast_bar.is_player_bar = true
-	world_cast_bar.bar_size = Vector2(106.0, 10.0)
-	world_cast_bar.position = Vector2(0.0, -44.0)
+	world_cast_bar.bar_size = Vector2(110.0, 10.0)
+	world_cast_bar.position = Vector2(0.0, -52.0)
+	world_cast_bar.z_index = 26
 	add_child(world_cast_bar)
 	world_cast_bar.bind(cast_bar)
 
@@ -180,6 +209,9 @@ func reset_for_encounter(spawn_pos: Vector2) -> void:
 	_hurt_iframe_timer = 0.0
 	_jumps_left = 2
 	_lightning_arcs.clear()
+	for i in range(_scarf_points.size()):
+		_scarf_points[i] = spawn_pos
+	_squash_scale = Vector2.ONE
 	cast_bar.force_cancel()
 	kick_hitbox.disarm()
 	status.reset_all()
@@ -209,6 +241,7 @@ func _physics_process(delta: float) -> void:
 		velocity.x = move_toward(velocity.x, 0.0, 1200.0 * delta)
 		velocity.y = minf(MAX_FALL_SPEED, velocity.y + GRAVITY * delta)
 		move_and_slide()
+		_update_player_visuals(delta)
 		queue_redraw()
 		return
 
@@ -217,6 +250,7 @@ func _physics_process(delta: float) -> void:
 	_handle_actions()
 	_apply_soft_enemy_separation(delta)
 	move_and_slide()
+	_update_player_visuals(delta)
 	queue_redraw()
 
 
@@ -469,12 +503,86 @@ func _apply_soft_enemy_separation(delta: float) -> void:
 			velocity.x += push_dir * 480.0 * delta
 
 
+func _update_player_visuals(delta: float) -> void:
+	_anim_clock += delta
+	var on_floor := is_on_floor()
+	if on_floor and not _was_on_floor:
+		_squash_scale = Vector2(1.22, 0.80)
+		CombatVfx.spawn_burst(global_position + Vector2(0.0, 22.0), Color(0.65, 0.78, 0.95, 0.7), 6, 45.0, 120.0, 3.5, 0.24, 180.0)
+	elif not on_floor and _was_on_floor and velocity.y < -150.0:
+		_squash_scale = Vector2(0.84, 1.20)
+	_was_on_floor = on_floor
+	_squash_scale = _squash_scale.lerp(Vector2.ONE, minf(1.0, delta * 14.0))
+
+	if _sprite != null:
+		_sprite.flip_h = facing < 0
+		var target_tex: Texture2D = TEX_IDLE
+		if _charge_timer > 0.0:
+			target_tex = TEX_DASH
+		elif not on_floor:
+			target_tex = TEX_JUMP
+		elif absf(velocity.x) > 35.0:
+			target_tex = TEX_RUN1 if int(_anim_clock * 11.0) % 2 == 0 else TEX_RUN2
+		_sprite.texture = target_tex
+
+		var breath := sin(_anim_clock * 4.2) * 0.02 if (on_floor and absf(velocity.x) < 20.0) else 0.0
+		_sprite.scale = Vector2(0.70 * _squash_scale.x * (1.0 + breath), 0.70 * _squash_scale.y * (1.0 - breath))
+		_sprite.visible = not (_hurt_iframe_timer > 0.0 and int(Time.get_ticks_msec() / 60) % 2 == 0)
+
+		if _sprite_mat != null:
+			_sprite_mat.set_shader_parameter("hit_flash", 0.85 if _hurt_iframe_timer > 0.65 else 0.0)
+			if status.damage_buff_remaining > 0.0:
+				_sprite_mat.set_shader_parameter("rim_color", Color(1.0, 0.86, 0.28, 1.0))
+				_sprite_mat.set_shader_parameter("rim_strength", 0.95)
+			elif _charge_timer > 0.0:
+				_sprite_mat.set_shader_parameter("rim_color", Color(0.28, 0.94, 1.0, 1.0))
+				_sprite_mat.set_shader_parameter("rim_strength", 1.0)
+			elif cast_bar.is_casting:
+				_sprite_mat.set_shader_parameter("rim_color", Color(0.74, 0.44, 1.0, 1.0))
+				_sprite_mat.set_shader_parameter("rim_strength", 0.9)
+			else:
+				_sprite_mat.set_shader_parameter("rim_strength", 0.0)
+
+	# Flowing cyan energy scarf physics chain
+	if _scarf_points.size() >= 6:
+		var anchor := global_position + Vector2(-float(facing) * 6.0, -14.0)
+		_scarf_points[0] = anchor
+		for i in range(1, _scarf_points.size()):
+			var prev: Vector2 = _scarf_points[i - 1]
+			var wind := Vector2(-float(facing) * 14.0, sin(_anim_clock * 8.0 + float(i) * 0.8) * 3.5 + 1.5)
+			var target: Vector2 = prev + wind * 0.62
+			_scarf_points[i] = _scarf_points[i].lerp(target, minf(1.0, delta * 24.0))
+			var seg := _scarf_points[i] - prev
+			if seg.length() > 11.0:
+				_scarf_points[i] = prev + seg.normalized() * 11.0
+
+
 func _draw() -> void:
-	# Charge afterimages
+	# Soft ground contact shadow
+	if is_on_floor():
+		draw_set_transform(Vector2(0.0, 23.0), 0.0, Vector2(1.0, 0.28))
+		draw_circle(Vector2.ZERO, 20.0, Color(0.02, 0.03, 0.07, 0.56))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# Translucent Sprite-Silhouette Dash Afterimages
 	for ghost in _afterimages:
 		var offset: Vector2 = ghost["pos"] - global_position
 		var a: float = ghost["alpha"]
-		draw_rect(Rect2(offset + Vector2(-14.0, -23.0), Vector2(28.0, 46.0)), Color(0.2, 0.85, 1.0, a * 0.45))
+		var draw_w := 78.0
+		var rect := Rect2(offset + Vector2(-draw_w * 0.5, -draw_w * 0.5 - 4.0), Vector2(draw_w, draw_w))
+		if facing < 0:
+			rect = Rect2(offset + Vector2(draw_w * 0.5, -draw_w * 0.5 - 4.0), Vector2(-draw_w, draw_w))
+		draw_texture_rect(TEX_DASH, rect, false, Color(0.24, 0.92, 1.0, a * 0.55))
+
+	# Flowing glowing cyan scarf behind knight
+	if _scarf_points.size() >= 2 and not health.is_dead:
+		var scarf_col := Color(1.0, 0.86, 0.28, 0.9) if status.damage_buff_remaining > 0.0 else Color(0.24, 0.88, 1.0, 0.9)
+		for i in range(_scarf_points.size() - 1):
+			var p1: Vector2 = _scarf_points[i] - global_position
+			var p2: Vector2 = _scarf_points[i + 1] - global_position
+			var w := lerpf(6.5, 1.8, float(i) / float(_scarf_points.size() - 1))
+			draw_line(p1, p2, Color(scarf_col.r, scarf_col.g, scarf_col.b, 0.35), w + 4.0, true)
+			draw_line(p1, p2, scarf_col, w, true)
 
 	# Breaker Chain Lightning arcs
 	for arc in _lightning_arcs:
@@ -482,8 +590,10 @@ func _draw() -> void:
 		var to_pt: Vector2 = arc["to"] - global_position
 		var alpha: float = clampf(float(arc["timer"]) / 0.24, 0.0, 1.0)
 		var mid := (from_pt + to_pt) * 0.5 + Vector2(0.0, -24.0)
-		draw_line(from_pt, mid, Color(1.0, 0.94, 0.42, alpha), 4.0, true)
-		draw_line(mid, to_pt, Color(0.35, 0.95, 1.0, alpha), 4.0, true)
+		draw_line(from_pt, mid, Color(1.0, 0.94, 0.42, alpha), 5.0, true)
+		draw_line(mid, to_pt, Color(0.35, 0.95, 1.0, alpha), 5.0, true)
+		draw_line(from_pt, mid, Color(1.0, 1.0, 1.0, alpha), 2.0, true)
+		draw_line(mid, to_pt, Color(1.0, 1.0, 1.0, alpha), 2.0, true)
 
 	# Expanding Arcane Shockwave ring
 	if _shockwave_ring_timer > 0.0:
@@ -491,50 +601,44 @@ func _draw() -> void:
 		var ring_offset := _shockwave_ring_pos - global_position
 		var r := lerpf(24.0, _active_shockwave_radius, t)
 		var alpha := clampf(1.0 - t, 0.0, 1.0)
-		draw_circle(ring_offset, r, Color(0.62, 0.34, 1.0, alpha * 0.16))
-		draw_arc(ring_offset, r, 0.0, TAU, 48, Color(0.75, 0.55, 1.0, alpha * 0.95), 4.0)
-
-	# Blink during hurt i-frames
-	if _hurt_iframe_timer > 0.0 and int(Time.get_ticks_msec() / 60) % 2 == 0:
-		return
+		draw_circle(ring_offset, r, Color(0.62, 0.34, 1.0, alpha * 0.18))
+		draw_arc(ring_offset, r, 0.0, TAU, 48, Color(0.82, 0.62, 1.0, alpha * 0.95), 5.0)
+		draw_arc(ring_offset, r * 0.85, 0.0, TAU, 36, Color(1.0, 1.0, 1.0, alpha * 0.75), 2.0)
 
 	# Empowered interrupt aura
 	if status.damage_buff_remaining > 0.0:
-		draw_arc(Vector2.ZERO, 30.0, 0.0, TAU, 32, Color(1.0, 0.84, 0.25, 0.7), 2.5)
+		draw_arc(Vector2(0.0, -4.0), 34.0, _anim_clock * 4.0, _anim_clock * 4.0 + PI * 1.5, 28, Color(1.0, 0.86, 0.25, 0.75), 2.5)
 
-	# Casting aura
+	# Casting magic circle beneath player
 	if cast_bar.is_casting:
 		var p := cast_bar.get_progress()
-		draw_arc(Vector2.ZERO, lerpf(38.0, 22.0, p), 0.0, TAU, 32, Color(0.72, 0.45, 1.0, 0.85), 2.5)
+		var r := lerpf(42.0, 26.0, p)
+		draw_circle(Vector2(0.0, -2.0), r, Color(0.68, 0.36, 1.0, 0.12))
+		draw_arc(Vector2(0.0, -2.0), r, 0.0, TAU, 32, Color(0.76, 0.50, 1.0, 0.90), 2.5)
 
-	# Player body (stylized cyber-knight silhouette)
-	var body_col := Color(0.25, 0.82, 0.98) if not health.is_dead else Color(0.45, 0.48, 0.55)
-	if _charge_timer > 0.0:
-		body_col = Color(0.75, 0.98, 1.0)
-	draw_rect(Rect2(-14.0, -23.0, 28.0, 46.0), body_col)
-	draw_rect(Rect2(-14.0, -23.0, 28.0, 46.0), Color.WHITE, false, 2.0)
-
-	# Glowing visor indicating facing direction
-	var visor_x := 2.0 if facing > 0 else -12.0
-	draw_rect(Rect2(visor_x, -17.0, 10.0, 6.0), Color(1.0, 0.95, 0.55))
-
-	# Arm cannon pointing in aim_dir
-	var gun_end := aim_dir * 22.0 + Vector2(0.0, -4.0)
-	draw_line(Vector2(0.0, -4.0), gun_end, Color(0.88, 0.95, 1.0), 5.0)
+	# Muzzle flare burst at arm-cannon tip
 	if _muzzle_flash_timer > 0.0:
-		draw_circle(gun_end, 7.0, Color(1.0, 0.95, 0.65, 0.9))
+		var gun_end := aim_dir * 26.0 + Vector2(0.0, -4.0)
+		draw_circle(gun_end, 13.0, Color(0.28, 0.92, 1.0, 0.45))
+		draw_circle(gun_end, 7.0, Color(1.0, 0.98, 0.78, 0.95))
 
-	# Interrupt Kick visual slash arc
+	# Interrupt Kick visual energy crescent wave
 	if _kick_visual_timer > 0.0:
-		var slash_center := Vector2(float(facing) * 44.0, 0.0)
-		var start_a := -0.9 if facing > 0 else PI - 0.9
-		var end_a := 0.9 if facing > 0 else PI + 0.9
-		draw_arc(slash_center, 44.0, start_a, end_a, 18, Color(1.0, 0.88, 0.28, 0.95), 7.0)
-		draw_arc(slash_center, 36.0, start_a, end_a, 16, Color(0.35, 0.95, 1.0, 0.85), 4.0)
+		var slash_center := Vector2(float(facing) * 44.0, -2.0)
+		var start_a := -0.95 if facing > 0 else PI - 0.95
+		var end_a := 0.95 if facing > 0 else PI + 0.95
+		draw_arc(slash_center, 52.0, start_a, end_a, 22, Color(1.0, 0.88, 0.28, 0.45), 14.0)
+		draw_arc(slash_center, 46.0, start_a, end_a, 22, Color(1.0, 0.92, 0.38, 0.95), 7.0)
+		draw_arc(slash_center, 38.0, start_a, end_a, 18, Color(0.35, 0.96, 1.0, 0.90), 4.0)
 
-	# Mini Phase Charge pips beneath player
+	# Mini Phase Charge crystal pips beneath player
 	if charge_ability != null:
 		for i in range(charge_ability.max_charges):
 			var pip_x := (float(i) - float(charge_ability.max_charges - 1) * 0.5) * 14.0
 			var filled := i < charge_ability.current_charges
-			draw_circle(Vector2(pip_x, 31.0), 3.5, Color(0.24, 0.88, 1.0) if filled else Color(0.28, 0.34, 0.44, 0.65))
+			var col := Color(0.26, 0.92, 1.0) if filled else Color(0.24, 0.30, 0.42, 0.65)
+			var pts := PackedVector2Array([
+				Vector2(pip_x, 28.0), Vector2(pip_x + 4.5, 32.5),
+				Vector2(pip_x, 37.0), Vector2(pip_x - 4.5, 32.5),
+			])
+			draw_colored_polygon(pts, col)

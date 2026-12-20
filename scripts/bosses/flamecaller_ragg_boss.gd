@@ -27,6 +27,10 @@ func _init() -> void:
 	immune_to_hard_stun = true
 	is_main_boss = true
 	body_size = Vector2(58.0, 84.0)
+	sprite_path = "res://assets/sprites/flamecaller_ragg.png"
+	sprite_scale = Vector2(0.84, 0.84)
+	sprite_offset = Vector2(0.0, -14.0)
+	is_floating = true
 
 
 func _on_enemy_ready() -> void:
@@ -249,33 +253,12 @@ func _on_interrupted_penalty(_spell: SpellData) -> void:
 
 
 func _draw() -> void:
+	_set_visual_facing(_facing)
 	# Interruptible Flame Nova expanding warning ring
 	if cast_bar.is_casting and cast_bar.current_spell != null and cast_bar.current_spell.id == &"flame_nova":
-		var r := lerpf(32.0, 108.0, fmod(_nova_pulse * 0.28, 1.0))
-		draw_arc(Vector2.ZERO, r, 0.0, TAU, 36, Color(1.0, 0.48, 0.16, 0.8), 3.0)
-		draw_arc(Vector2.ZERO, r * 0.65, 0.0, TAU, 28, Color(1.0, 0.88, 0.28, 0.7), 2.0)
-
-	var body_col := Color(0.68, 0.22, 0.12) if phase == 1 else Color(0.84, 0.18, 0.10)
-	if stagger.is_staggered:
-		body_col = Color(0.52, 0.44, 0.34)
-	if _hit_flash_timer > 0.0:
-		body_col = Color.WHITE
-
-	var half := body_size * 0.5
-	var draw_h := body_size.y * (0.72 if stagger.is_staggered else 1.0)
-	var rect := Rect2(-half.x, half.y - draw_h, body_size.x, draw_h)
-	var trim_col := Color(1.0, 0.68, 0.22) if phase == 1 else Color(1.0, 0.38, 0.16)
-
-	draw_rect(rect, body_col)
-	draw_rect(rect, trim_col, false, 3.0)
-
-	# Flame horns silhouette
-	var top_y := rect.position.y
-	draw_line(Vector2(-20.0, top_y), Vector2(-28.0, top_y - 16.0), trim_col, 4.0)
-	draw_line(Vector2(20.0, top_y), Vector2(28.0, top_y - 16.0), trim_col, 4.0)
-
-	# Molten core visor
-	var visor_x := 8.0 if _facing > 0 else -20.0
-	draw_rect(Rect2(visor_x, top_y + 18.0, 12.0, 7.0), Color(1.0, 0.94, 0.48))
-
+		var r := lerpf(34.0, 114.0, fmod(_nova_pulse * 0.28, 1.0))
+		draw_arc(Vector2.ZERO, r, 0.0, TAU, 36, Color(1.0, 0.48, 0.16, 0.85), 3.5)
+		draw_arc(Vector2.ZERO, r * 0.65, 0.0, TAU, 28, Color(1.0, 0.88, 0.28, 0.75), 2.5)
+	if phase >= 2 and not stagger.is_staggered:
+		draw_arc(Vector2(0.0, -8.0), 62.0, 0.0, TAU, 36, Color(1.0, 0.42, 0.14, 0.30), 3.0)
 	_draw_status_overlays()

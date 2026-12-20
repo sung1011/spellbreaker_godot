@@ -8,6 +8,10 @@ var _banner_title: String = ""
 var _banner_sub: String = ""
 var _canvas: Control = null
 
+var _player_hp_trail: float = 1.0
+var _boss_hp_trail: float = 1.0
+var _ui_time: float = 0.0
+
 
 func _ready() -> void:
 	_canvas = Control.new()
@@ -22,6 +26,8 @@ func _ready() -> void:
 
 func bind_player(player: PlayerController) -> void:
 	_player = player
+	if _player != null:
+		_player_hp_trail = _player.health.get_ratio()
 
 
 func set_mode_label(label: String) -> void:
@@ -38,7 +44,14 @@ func clear_banner() -> void:
 	_banner_sub = ""
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_ui_time += delta
+	if _player != null and is_instance_valid(_player):
+		var pr := _player.health.get_ratio()
+		_player_hp_trail = move_toward(_player_hp_trail, pr, delta * 0.45) if pr < _player_hp_trail else pr
+	if _boss != null and is_instance_valid(_boss):
+		var br := _boss.health.get_ratio()
+		_boss_hp_trail = move_toward(_boss_hp_trail, br, delta * 0.35) if br < _boss_hp_trail else br
 	if _canvas != null:
 		_canvas.queue_redraw()
 
@@ -46,11 +59,28 @@ func _process(_delta: float) -> void:
 func _on_boss_registered(boss: Node2D) -> void:
 	if boss is EnemyBase:
 		_boss = boss as EnemyBase
+		_boss_hp_trail = _boss.health.get_ratio()
 
 
 func _on_boss_unregistered(boss: Node2D) -> void:
 	if _boss == boss:
 		_boss = null
+
+
+func _draw_glass_panel(rect: Rect2, border_col: Color, border_w: float = 1.5, corners: bool = false) -> void:
+	_canvas.draw_rect(Rect2(rect.position + Vector2(2.0, 3.0), rect.size), Color(0.01, 0.02, 0.05, 0.55))
+	_canvas.draw_rect(rect, Color(0.045, 0.065, 0.125, 0.86))
+	_canvas.draw_rect(Rect2(rect.position.x + 1.0, rect.position.y + 1.0, rect.size.x - 2.0, minf(16.0, rect.size.y * 0.36)), Color(1.0, 1.0, 1.0, 0.05))
+	_canvas.draw_rect(rect, border_col, false, border_w)
+	if corners:
+		var c := border_col.lightened(0.25)
+		var l := 7.0
+		var p := rect.position
+		var e := rect.end
+		_canvas.draw_line(p, p + Vector2(l, 0.0), c, 2.0)
+		_canvas.draw_line(p, p + Vector2(0.0, l), c, 2.0)
+		_canvas.draw_line(e, e - Vector2(l, 0.0), c, 2.0)
+		_canvas.draw_line(e, e - Vector2(0.0, l), c, 2.0)
 
 
 func _on_canvas_draw() -> void:
@@ -69,17 +99,19 @@ func _draw_player_panel(font: Font) -> void:
 	if _player == null or not is_instance_valid(_player):
 		return
 
-	var base := Vector2(22.0, 20.0)
-	# Player HP bar
-	var hp_rect := Rect2(base, Vector2(236.0, 18.0))
-	_canvas.draw_rect(hp_rect.grow(2.0), Color(0.05, 0.07, 0.12, 0.9))
+	var base := Vector2(22.0, 18.0)
+	# Player HP bar with trailing damage drain & glass sheen
+	var hp_rect := Rect2(base, Vector2(246.0, 20.0))
+	_draw_glass_panel(hp_rect.grow(2.0), Color(0.35, 0.58, 0.85, 0.85), 1.5, true)
 	var hp_ratio := _player.health.get_ratio()
-	var hp_col := Color(0.22, 0.86, 0.56) if hp_ratio > 0.35 else Color(0.96, 0.28, 0.36)
+	var hp_col := Color(0.20, 0.86, 0.62) if hp_ratio > 0.35 else Color(0.96, 0.26, 0.36)
+	# Trailing drain bar
+	_canvas.draw_rect(Rect2(hp_rect.position, Vector2(hp_rect.size.x * _player_hp_trail, hp_rect.size.y)), Color(1.0, 0.86, 0.42, 0.65))
 	_canvas.draw_rect(Rect2(hp_rect.position, Vector2(hp_rect.size.x * hp_ratio, hp_rect.size.y)), hp_col)
-	_canvas.draw_rect(hp_rect, Color(0.75, 0.85, 0.98, 0.8), false, 1.5)
+	_canvas.draw_rect(Rect2(hp_rect.position, Vector2(hp_rect.size.x * hp_ratio, 6.0)), Color(1.0, 1.0, 1.0, 0.22))
 	_canvas.draw_string(
 		font,
-		base + Vector2(8.0, 14.0),
+		base + Vector2(9.0, 15.0),
 		"HP  %d / %d" % [int(ceilf(_player.health.current_hp)), int(_player.health.max_hp)],
 		HORIZONTAL_ALIGNMENT_LEFT,
 		-1,
@@ -87,88 +119,109 @@ func _draw_player_panel(font: Font) -> void:
 		Color.WHITE
 	)
 
-	# 3 Cooldown skill boxes
+	# 3 Stylized Skill Cards with icons & cooldown sweep
 	var cds := _player.get_cooldown_state()
 	var skills := [
-		{"name": "冲锋 %d/%d" % [cds["charge_cur"], cds["charge_cap"]], "key": "Shift/K", "cd": cds["charge_cd"], "max": cds["charge_max"], "col": Color(0.24, 0.85, 1.0), "ready": cds["charge_cur"] > 0},
-		{"name": "打断踢", "key": "L/右键", "cd": cds["kick_cd"], "max": cds["kick_max"], "col": Color(1.0, 0.84, 0.24), "ready": cds["kick_cd"] <= 0.0},
-		{"name": "击晕波", "key": "Q/U", "cd": cds["spell_cd"], "max": cds["spell_max"], "col": Color(0.72, 0.45, 1.0), "ready": cds["spell_cd"] <= 0.0},
+		{"name": "冲锋 %d/%d" % [cds["charge_cur"], cds["charge_cap"]], "key": "Shift/K", "cd": cds["charge_cd"], "max": cds["charge_max"], "col": Color(0.24, 0.88, 1.0), "ready": cds["charge_cur"] > 0, "icon": "charge"},
+		{"name": "打断踢", "key": "L/右键", "cd": cds["kick_cd"], "max": cds["kick_max"], "col": Color(1.0, 0.86, 0.26), "ready": cds["kick_cd"] <= 0.0, "icon": "kick"},
+		{"name": "击晕波", "key": "Q/U", "cd": cds["spell_cd"], "max": cds["spell_max"], "col": Color(0.74, 0.46, 1.0), "ready": cds["spell_cd"] <= 0.0, "icon": "stun"},
 	]
 
 	for i in skills.size():
 		var s: Dictionary = skills[i]
-		var box := Rect2(base + Vector2(i * 82.0, 28.0), Vector2(74.0, 44.0))
+		var box := Rect2(base + Vector2(i * 84.0, 30.0), Vector2(78.0, 48.0))
 		var cd_val: float = s["cd"]
 		var cd_max: float = maxf(0.01, s["max"])
 		var ready: bool = s["ready"]
 		var col: Color = s["col"]
 
-		_canvas.draw_rect(box, Color(0.07, 0.09, 0.16, 0.92))
+		_draw_glass_panel(box, col if ready else Color(0.32, 0.38, 0.52, 0.72), 2.0 if ready else 1.2, ready)
 		if ready:
-			_canvas.draw_rect(box, Color(col.r, col.g, col.b, 0.22))
-			_canvas.draw_rect(box, col, false, 2.0)
+			_canvas.draw_rect(box, Color(col.r, col.g, col.b, 0.14))
 		else:
 			var frac := clampf(cd_val / cd_max, 0.0, 1.0)
-			_canvas.draw_rect(Rect2(box.position.x, box.position.y + box.size.y * (1.0 - frac), box.size.x, box.size.y * frac), Color(0.0, 0.0, 0.0, 0.55))
-			_canvas.draw_rect(box, Color(0.4, 0.46, 0.58, 0.7), false, 1.5)
+			_canvas.draw_rect(Rect2(box.position.x, box.position.y + box.size.y * (1.0 - frac), box.size.x, box.size.y * frac), Color(0.01, 0.02, 0.06, 0.62))
 
-		_canvas.draw_string(font, box.position + Vector2(0.0, 16.0), s["name"], HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 11, Color.WHITE if ready else Color(0.62, 0.66, 0.74))
+		# Mini skill emblem on top-right corner of card
+		var ic := box.position + Vector2(box.size.x - 13.0, 12.0)
+		var ic_col := col if ready else Color(0.45, 0.50, 0.60)
+		if s["icon"] == "charge":
+			_canvas.draw_polyline(PackedVector2Array([ic + Vector2(-5.0, -4.0), ic + Vector2(2.0, 0.0), ic + Vector2(-5.0, 4.0)]), ic_col, 2.0)
+			_canvas.draw_polyline(PackedVector2Array([ic + Vector2(0.0, -4.0), ic + Vector2(6.0, 0.0), ic + Vector2(0.0, 4.0)]), ic_col, 2.0)
+		elif s["icon"] == "kick":
+			_canvas.draw_arc(ic, 5.5, -1.0, 1.0, 10, ic_col, 2.2)
+		else:
+			_canvas.draw_circle(ic, 4.0, Color(ic_col.r, ic_col.g, ic_col.b, 0.55))
+			_canvas.draw_arc(ic, 6.0, 0.0, TAU, 16, ic_col, 1.6)
+
+		_canvas.draw_string(font, box.position + Vector2(6.0, 17.0), s["name"], HORIZONTAL_ALIGNMENT_LEFT, box.size.x - 18.0, 11, Color.WHITE if ready else Color(0.62, 0.66, 0.74))
 		var sub_txt: String = (s["key"] if cd_val <= 0.0 else "%.1fs" % cd_val)
-		var sub_col := col if ready else Color(1.0, 0.72, 0.35)
-		_canvas.draw_string(font, box.position + Vector2(0.0, 34.0), sub_txt, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 11, sub_col)
+		var sub_col := col if ready else Color(1.0, 0.74, 0.36)
+		_canvas.draw_string(font, box.position + Vector2(0.0, 38.0), sub_txt, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 11, sub_col)
 
 	# Active Talent Build badge beneath skill boxes
 	var talent := CombatStats.get_talent_profile()
 	var t_col: Color = talent["color"]
-	var t_rect := Rect2(base + Vector2(0.0, 78.0), Vector2(236.0, 22.0))
-	_canvas.draw_rect(t_rect, Color(0.06, 0.08, 0.14, 0.85))
-	_canvas.draw_rect(t_rect, Color(t_col.r, t_col.g, t_col.b, 0.85), false, 1.2)
-	_canvas.draw_string(font, t_rect.position + Vector2(6.0, 15.0), "[B] %s: %s" % [talent["short"], talent["summary"]], HORIZONTAL_ALIGNMENT_LEFT, 226.0, 10.0, t_col)
+	var t_rect := Rect2(base + Vector2(0.0, 84.0), Vector2(246.0, 22.0))
+	_draw_glass_panel(t_rect, Color(t_col.r, t_col.g, t_col.b, 0.8), 1.2)
+	_canvas.draw_string(font, t_rect.position + Vector2(7.0, 15.0), "[B] %s · %s" % [talent["short"], talent["summary"]], HORIZONTAL_ALIGNMENT_LEFT, 234.0, 10.0, t_col)
 
 	# Interrupt Damage Buff Bar
 	var buff_rem: float = cds["buff_rem"]
 	if buff_rem > 0.0:
-		var b_rect := Rect2(base + Vector2(0.0, 105.0), Vector2(236.0, 16.0))
+		var b_rect := Rect2(base + Vector2(0.0, 111.0), Vector2(246.0, 17.0))
 		var bonus_pct := int(roundf((cds["buff_mult"] - 1.0) * 100.0))
-		_canvas.draw_rect(b_rect, Color(0.1, 0.09, 0.04, 0.9))
-		_canvas.draw_rect(Rect2(b_rect.position, Vector2(b_rect.size.x * (buff_rem / cds["buff_max"]), b_rect.size.y)), Color(1.0, 0.82, 0.22))
-		_canvas.draw_rect(b_rect, Color(1.0, 0.95, 0.55), false, 1.5)
-		_canvas.draw_string(font, b_rect.position + Vector2(6.0, 12.5), "断法增伤 +%d%%  %.1fs" % [bonus_pct, buff_rem], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.06, 0.06, 0.08))
+		_canvas.draw_rect(b_rect, Color(0.10, 0.08, 0.03, 0.92))
+		_canvas.draw_rect(Rect2(b_rect.position, Vector2(b_rect.size.x * (buff_rem / cds["buff_max"]), b_rect.size.y)), Color(1.0, 0.84, 0.24))
+		_canvas.draw_rect(b_rect, Color(1.0, 0.96, 0.58), false, 1.5)
+		_canvas.draw_string(font, b_rect.position + Vector2(7.0, 13.0), "★ 断法增伤 +%d%%  %.1fs" % [bonus_pct, buff_rem], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.06, 0.06, 0.08))
 
 
 func _draw_boss_panel(font: Font) -> void:
 	if _boss == null or not is_instance_valid(_boss) or _boss.health.is_dead:
 		return
 
-	var bar_w := 480.0
+	var bar_w := 500.0
 	var start_x := (1280.0 - bar_w) * 0.5
-	var hp_rect := Rect2(start_x, 28.0, bar_w, 18.0)
+	var hp_rect := Rect2(start_x, 30.0, bar_w, 20.0)
 
-	_canvas.draw_string(font, Vector2(start_x, 22.0), _boss.display_name, HORIZONTAL_ALIGNMENT_CENTER, bar_w, 15, Color(0.95, 0.92, 1.0))
-	_canvas.draw_rect(hp_rect.grow(2.0), Color(0.06, 0.07, 0.12, 0.92))
-	_canvas.draw_rect(Rect2(hp_rect.position, Vector2(hp_rect.size.x * _boss.health.get_ratio(), hp_rect.size.y)), Color(0.86, 0.2, 0.38))
-	# Phase threshold markers (65% & 30% for 3-phase Vaelk; 50% for 2-phase bosses)
+	# Boss title with shadow
+	_canvas.draw_string(font, Vector2(start_x + 1.5, 24.5), _boss.display_name, HORIZONTAL_ALIGNMENT_CENTER, bar_w, 16, Color(0.02, 0.03, 0.06, 0.9))
+	_canvas.draw_string(font, Vector2(start_x, 23.0), _boss.display_name, HORIZONTAL_ALIGNMENT_CENTER, bar_w, 16, Color(1.0, 0.94, 0.82))
+
+	_draw_glass_panel(hp_rect.grow(3.0), Color(0.92, 0.76, 0.42, 0.85), 1.8, true)
+	# Trailing boss HP bar
+	_canvas.draw_rect(Rect2(hp_rect.position, Vector2(hp_rect.size.x * _boss_hp_trail, hp_rect.size.y)), Color(1.0, 0.72, 0.36, 0.72))
+	var fill_w := hp_rect.size.x * _boss.health.get_ratio()
+	_canvas.draw_rect(Rect2(hp_rect.position, Vector2(fill_w, hp_rect.size.y)), Color(0.84, 0.16, 0.34))
+	_canvas.draw_rect(Rect2(hp_rect.position, Vector2(fill_w, 6.0)), Color(1.0, 0.56, 0.66, 0.35))
+
+	# Diamond phase markers
+	var notches: Array[float] = [0.50]
 	if _boss is InquisitorVaelkBoss:
-		for frac: float in [0.65, 0.30]:
-			var mx: float = start_x + bar_w * frac
-			_canvas.draw_line(Vector2(mx, hp_rect.position.y), Vector2(mx, hp_rect.end.y), Color(1.0, 0.92, 0.5, 0.85), 2.0)
-	else:
-		var mid_x := start_x + bar_w * 0.5
-		_canvas.draw_line(Vector2(mid_x, hp_rect.position.y), Vector2(mid_x, hp_rect.end.y), Color(1.0, 0.92, 0.5, 0.85), 2.0)
-	_canvas.draw_rect(hp_rect, Color(0.88, 0.72, 0.98, 0.85), false, 1.5)
+		notches = [0.65, 0.30]
+	for frac: float in notches:
+		var mx: float = start_x + bar_w * frac
+		_canvas.draw_line(Vector2(mx, hp_rect.position.y), Vector2(mx, hp_rect.end.y), Color(1.0, 0.92, 0.52, 0.9), 2.0)
+		var dia := PackedVector2Array([
+			Vector2(mx, hp_rect.position.y - 4.0), Vector2(mx + 4.0, hp_rect.position.y),
+			Vector2(mx, hp_rect.position.y + 4.0), Vector2(mx - 4.0, hp_rect.position.y),
+		])
+		_canvas.draw_colored_polygon(dia, Color(1.0, 0.92, 0.55))
 
 	# Stagger (破防) bar underneath
-	var st_rect := Rect2(start_x + 40.0, 50.0, bar_w - 80.0, 9.0)
-	_canvas.draw_rect(st_rect.grow(1.5), Color(0.06, 0.07, 0.12, 0.9))
+	var st_rect := Rect2(start_x + 42.0, 56.0, bar_w - 84.0, 9.0)
+	_canvas.draw_rect(st_rect.grow(1.5), Color(0.04, 0.06, 0.12, 0.92))
 	if _boss.stagger.is_staggered:
-		_canvas.draw_rect(st_rect, Color(1.0, 0.84, 0.24))
-		_canvas.draw_string(font, Vector2(start_x, 73.0), "★ 破防眩晕中 — 承受 1.5x 伤害! ★", HORIZONTAL_ALIGNMENT_CENTER, bar_w, 12, Color(1.0, 0.88, 0.3))
+		var pulse := 0.75 + 0.25 * sin(_ui_time * 14.0)
+		_canvas.draw_rect(st_rect, Color(1.0, 0.86, 0.26, pulse))
+		_canvas.draw_string(font, Vector2(start_x, 79.0), "★ 破防眩晕中 — 承受 1.5x 伤害! ★", HORIZONTAL_ALIGNMENT_CENTER, bar_w, 12.5, Color(1.0, 0.90, 0.34))
 	else:
-		_canvas.draw_rect(Rect2(st_rect.position, Vector2(st_rect.size.x * _boss.stagger.get_ratio(), st_rect.size.y)), Color(0.88, 0.93, 1.0))
-		_canvas.draw_rect(st_rect, Color(0.65, 0.72, 0.85, 0.8), false, 1.0)
+		_canvas.draw_rect(Rect2(st_rect.position, Vector2(st_rect.size.x * _boss.stagger.get_ratio(), st_rect.size.y)), Color(0.88, 0.94, 1.0))
+		_canvas.draw_rect(st_rect, Color(0.62, 0.72, 0.88, 0.85), false, 1.0)
 
-	# Master Boss Cast Bar Mirror directly below Stagger bar (high peripheral readability!)
-	_draw_boss_master_cast_bar(font, start_x + 40.0, 78.0, bar_w - 80.0)
+	# Master Boss Cast Bar Mirror directly below Stagger bar
+	_draw_boss_master_cast_bar(font, start_x + 42.0, 82.0, bar_w - 84.0)
 
 
 func _draw_boss_master_cast_bar(font: Font, x: float, y: float, w: float) -> void:
@@ -179,7 +232,7 @@ func _draw_boss_master_cast_bar(font: Font, x: float, y: float, w: float) -> voi
 		return
 
 	var sp := cb.current_spell
-	var rect := Rect2(x, y, w, 20.0)
+	var rect := Rect2(x, y, w, 22.0)
 	var progress := cb.get_progress()
 	var rem := cb.get_remaining_time()
 	var in_last_sec := cb.is_in_last_second_window()
@@ -202,8 +255,9 @@ func _draw_boss_master_cast_bar(font: Font, x: float, y: float, w: float) -> voi
 		badge_bg = base_col if cb_mode else Color(0.88, 0.18, 0.30)
 		badge_txt = "X"
 
-	_canvas.draw_rect(rect.grow(2.0), Color(0.05, 0.07, 0.12, 0.94))
+	_draw_glass_panel(rect.grow(2.0), fill_col.lightened(0.28), 2.0, true)
 	_canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x * progress, rect.size.y)), fill_col)
+	_canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x * progress, 6.0)), Color(1.0, 1.0, 1.0, 0.28))
 
 	# 0.35s Last-Second Kick marker line
 	if (sp.interruptible or sp.requires_stun_to_interrupt) and sp.cast_time > sp.last_second_window:
@@ -212,68 +266,52 @@ func _draw_boss_master_cast_bar(font: Font, x: float, y: float, w: float) -> voi
 		var mx := rect.position.x + rect.size.x * marker_ratio
 		_canvas.draw_line(Vector2(mx, rect.position.y), Vector2(mx, rect.end.y), Color.WHITE, 2.5)
 
-	_canvas.draw_rect(rect, fill_col.lightened(0.25), false, 2.0)
-
-	# Left Tier Badge
-	var b_rect := Rect2(rect.position.x - 26.0, rect.position.y - 1.0, 22.0, rect.size.y + 2.0)
+	var b_rect := Rect2(rect.position.x - 28.0, rect.position.y - 1.0, 24.0, rect.size.y + 2.0)
 	_canvas.draw_rect(b_rect, badge_bg)
-	_canvas.draw_string(font, b_rect.position + Vector2(0.0, 16.0), badge_txt, HORIZONTAL_ALIGNMENT_CENTER, b_rect.size.x, 14, Color(0.06, 0.08, 0.12))
+	_canvas.draw_string(font, b_rect.position + Vector2(0.0, 17.0), badge_txt, HORIZONTAL_ALIGNMENT_CENTER, b_rect.size.x, 14, Color(0.06, 0.08, 0.12))
 
-	# Spell name & countdown
-	_canvas.draw_string(font, rect.position + Vector2(8.0, 15.0), sp.display_name, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 62.0, 12, Color(0.05, 0.07, 0.12) if progress > 0.35 else Color.WHITE)
-	_canvas.draw_string(font, rect.position + Vector2(0.0, 15.0), "%.1fs  " % rem, HORIZONTAL_ALIGNMENT_RIGHT, rect.size.x, 12, Color.WHITE)
+	_canvas.draw_string(font, rect.position + Vector2(9.0, 16.0), sp.display_name, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 62.0, 12.5, Color(0.05, 0.07, 0.12) if progress > 0.35 else Color.WHITE)
+	_canvas.draw_string(font, rect.position + Vector2(0.0, 16.0), "%.1fs  " % rem, HORIZONTAL_ALIGNMENT_RIGHT, rect.size.x, 12.5, Color.WHITE)
 
 
 func _draw_mode_panel(font: Font) -> void:
 	var diff := CombatStats.get_difficulty_profile()
-	var panel := Rect2(910.0, 18.0, 350.0, 62.0)
-	_canvas.draw_rect(panel, Color(0.06, 0.08, 0.14, 0.84))
-	_canvas.draw_rect(panel, diff["color"], false, 1.5)
-	_canvas.draw_string(font, panel.position + Vector2(10.0, 18.0), "[%s] %s" % [diff["name"], _mode_label], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, diff["color"])
-	_canvas.draw_string(font, panel.position + Vector2(10.0, 36.0), "[0]木桩 [1-5]单挑Boss [6]5连战 [Tab]难度", HORIZONTAL_ALIGNMENT_LEFT, -1, 10.5, Color(0.82, 0.88, 0.96))
-	_canvas.draw_string(font, panel.position + Vector2(10.0, 53.0), "[Tab]切难度 | [B]切流派 | 青金踢 紫晕 红躲", HORIZONTAL_ALIGNMENT_LEFT, -1, 10.5, Color(1.0, 0.86, 0.35))
+	var panel := Rect2(920.0, 18.0, 338.0, 62.0)
+	_draw_glass_panel(panel, diff["color"], 1.5, true)
+	_canvas.draw_string(font, panel.position + Vector2(10.0, 19.0), "[%s] %s" % [diff["name"], _mode_label], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, diff["color"])
+	_canvas.draw_string(font, panel.position + Vector2(10.0, 37.0), "[0]木桩 [1-5]单挑Boss [6]5连战 [Esc]菜单", HORIZONTAL_ALIGNMENT_LEFT, -1, 10.5, Color(0.84, 0.90, 0.98))
+	_canvas.draw_string(font, panel.position + Vector2(10.0, 54.0), "青金踢(L) · 紫条晕(Q) · 红条躲 · [Tab]难度", HORIZONTAL_ALIGNMENT_LEFT, -1, 10.5, Color(1.0, 0.88, 0.36))
 
-	# Live MMO CombatStats telemetry strip
 	var stats := CombatStats.get_summary()
-	var stat_panel := Rect2(910.0, 86.0, 350.0, 44.0)
-	_canvas.draw_rect(stat_panel, Color(0.06, 0.08, 0.14, 0.78))
-	_canvas.draw_rect(stat_panel, Color(0.24, 0.34, 0.52, 0.65), false, 1.0)
-	_canvas.draw_string(font, stat_panel.position + Vector2(10.0, 17.0), "DPS: %.1f  用时: %.1fs  受击: %d  失误: %d" % [stats["dps"], stats["elapsed_time"], stats["times_damaged"], stats["mechanic_failures"]], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.35, 0.9, 1.0))
-	_canvas.draw_string(font, stat_panel.position + Vector2(10.0, 35.0), "打断:%d(%.0f%%) 压哨:%d 踩圈:%d 撞柱:%d 拉线:%d" % [stats["interrupts_succeeded"], stats["interrupt_rate"] * 100.0, stats["last_second_interrupts"], stats["soaks_completed"], stats["pillar_crashes"], stats["tethers_broken"]], HORIZONTAL_ALIGNMENT_LEFT, -1, 10.0, Color(1.0, 0.85, 0.35))
+	var stat_panel := Rect2(920.0, 86.0, 338.0, 44.0)
+	_draw_glass_panel(stat_panel, Color(0.26, 0.38, 0.58, 0.72), 1.0)
+	_canvas.draw_string(font, stat_panel.position + Vector2(10.0, 17.0), "DPS: %.1f  用时: %.1fs  受击: %d  失误: %d" % [stats["dps"], stats["elapsed_time"], stats["times_damaged"], stats["mechanic_failures"]], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.38, 0.92, 1.0))
+	_canvas.draw_string(font, stat_panel.position + Vector2(10.0, 35.0), "打断:%d(%.0f%%) 压哨:%d 踩圈:%d 撞柱:%d 拉线:%d" % [stats["interrupts_succeeded"], stats["interrupt_rate"] * 100.0, stats["last_second_interrupts"], stats["soaks_completed"], stats["pillar_crashes"], stats["tethers_broken"]], HORIZONTAL_ALIGNMENT_LEFT, -1, 10.0, Color(1.0, 0.86, 0.38))
 
 
 func _draw_controls_footer(font: Font) -> void:
-	var strip := Rect2(85.0, 686.0, 1110.0, 24.0)
-	_canvas.draw_rect(strip, Color(0.05, 0.07, 0.12, 0.78))
+	var strip := Rect2(95.0, 686.0, 1090.0, 24.0)
+	_draw_glass_panel(strip, Color(0.28, 0.42, 0.64, 0.55), 1.0)
 	_canvas.draw_string(
 		font,
 		strip.position + Vector2(0.0, 16.0),
-		"A/D 移动 | Space 二段跳/S+Space下穿 | J/左键 射击 | Shift/K 充能冲锋 | L/右键 踢青金 | Q/U 击晕破紫 | Tab 难度 | B 流派 | Esc 暂停",
+		"A/D 移动  |  Space 二段跳/S+Space下穿  |  J/左键 射击  |  Shift/K 充能冲锋  |  L/右键 踢青金  |  Q/U 击晕破紫  |  Esc 暂停",
 		HORIZONTAL_ALIGNMENT_CENTER,
 		strip.size.x,
-		10.2,
-		Color(0.78, 0.84, 0.94)
+		10.5,
+		Color(0.84, 0.90, 0.98)
 	)
 
 
 func _draw_center_banner(font: Font) -> void:
 	if _banner_title.is_empty():
 		return
-	var box := Rect2(280.0, 234.0, 720.0, 164.0)
-	_canvas.draw_rect(box, Color(0.05, 0.07, 0.13, 0.94))
-	_canvas.draw_rect(box, Color(0.35, 0.88, 1.0), false, 2.5)
-	_canvas.draw_string(font, box.position + Vector2(0.0, 48.0), _banner_title, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 26, Color(1.0, 0.9, 0.38))
-	_canvas.draw_string(font, box.position + Vector2(0.0, 84.0), _banner_sub, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 13.5, Color.WHITE)
-	var stats := CombatStats.get_summary()
-	var summary_line := "[%s|%s] 评级[%s] | %.1fs | DPS %.1f | 打断%.0f%%(压哨%d) | 机制:%d | 受击%d" % [
-		stats["difficulty_name"],
-		stats["talent_name"],
-		stats["grade"],
-		stats["elapsed_time"],
-		stats["dps"],
-		stats["interrupt_rate"] * 100.0,
-		stats["last_second_interrupts"],
-		stats["soaks_completed"] + stats["pillar_crashes"] + stats["tethers_broken"],
-		stats["times_damaged"],
-	]
-	_canvas.draw_string(font, box.position + Vector2(0.0, 124.0), summary_line, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 11.5, Color(0.45, 0.94, 1.0))
+	var box := Rect2(310.0, 224.0, 660.0, 186.0)
+	_draw_glass_panel(box, Color(0.35, 0.88, 1.0), 2.5, true)
+	_canvas.draw_string(font, box.position + Vector2(0.0, 54.0), _banner_title, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 26, Color(1.0, 0.90, 0.38))
+	_canvas.draw_string(font, box.position + Vector2(16.0, 92.0), _banner_sub, HORIZONTAL_ALIGNMENT_CENTER, box.size.x - 32.0, 13.5, Color.WHITE)
+	var s := CombatStats.get_summary()
+	var line1 := "战斗评分: [%s]   |   DPS: %.1f   |   用时: %.1fs   |   受击: %d" % [s["grade"], s["dps"], s["elapsed_time"], s["times_damaged"]]
+	var line2 := "打断率: %.0f%% (%d次, 压哨%d次)  |  击晕:%d  踩圈:%d  撞柱:%d  拉线:%d" % [s["interrupt_rate"] * 100.0, s["interrupts_succeeded"], s["last_second_interrupts"], s["stuns_landed"], s["soaks_completed"], s["pillar_crashes"], s["tethers_broken"]]
+	_canvas.draw_string(font, box.position + Vector2(16.0, 134.0), line1, HORIZONTAL_ALIGNMENT_CENTER, box.size.x - 32.0, 13, Color(0.42, 0.94, 1.0))
+	_canvas.draw_string(font, box.position + Vector2(16.0, 162.0), line2, HORIZONTAL_ALIGNMENT_CENTER, box.size.x - 32.0, 11.5, Color(1.0, 0.88, 0.42))

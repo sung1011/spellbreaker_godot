@@ -29,6 +29,10 @@ func _init() -> void:
 	immune_to_hard_stun = true
 	is_main_boss = true
 	body_size = Vector2(54.0, 78.0)
+	sprite_path = "res://assets/sprites/twin_sol.png"
+	sprite_scale = Vector2(0.84, 0.84)
+	sprite_offset = Vector2(0.0, -12.0)
+	is_floating = true
 
 
 func _on_enemy_ready() -> void:
@@ -231,26 +235,10 @@ func _on_died() -> void:
 
 
 func _draw() -> void:
-	# Subtle astral link beam connecting Sol & Luna to visually communicate Shared Health Pool
+	_set_visual_facing(_facing)
+	# Glowing astral link beam connecting Sol & Luna to visually communicate Shared Health Pool
 	if luna != null and is_instance_valid(luna):
 		var to_luna := luna.global_position - global_position
-		draw_line(Vector2.ZERO, to_luna, Color(0.95, 0.72, 1.0, 0.22), 2.5, true)
-
-	var col := Color(0.76, 0.56, 0.14) if phase == 1 else Color(0.92, 0.44, 0.18)
-	if stagger.is_staggered:
-		col = Color(0.54, 0.48, 0.34)
-	if _hit_flash_timer > 0.0:
-		col = Color.WHITE
-
-	var half := body_size * 0.5
-	var draw_h := body_size.y * (0.72 if stagger.is_staggered else 1.0)
-	var rect := Rect2(-half.x, half.y - draw_h, body_size.x, draw_h)
-	var trim := Color(1.0, 0.90, 0.38)
-	draw_rect(rect, col)
-	draw_rect(rect, trim, false, 3.0)
-
-	# Solar sun halo
-	draw_arc(Vector2(0.0, rect.position.y - 12.0), 11.0, 0.0, TAU, 24, trim, 2.5)
-	var visor_x := 8.0 if _facing > 0 else -18.0
-	draw_rect(Rect2(visor_x, rect.position.y + 16.0, 11.0, 7.0), Color.WHITE)
+		draw_line(Vector2.ZERO, to_luna, Color(0.95, 0.72, 1.0, 0.16), 8.0, true)
+		draw_line(Vector2.ZERO, to_luna, Color(1.0, 0.88, 0.55, 0.45), 2.5, true)
 	_draw_status_overlays()

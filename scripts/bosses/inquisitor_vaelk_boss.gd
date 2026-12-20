@@ -40,6 +40,9 @@ func _init() -> void:
 	immune_to_hard_stun = true
 	is_main_boss = true
 	body_size = Vector2(56.0, 82.0)
+	sprite_path = "res://assets/sprites/inquisitor_vaelk.png"
+	sprite_scale = Vector2(0.82, 0.82)
+	sprite_offset = Vector2(0.0, -14.0)
 
 
 func _on_enemy_ready() -> void:
@@ -407,6 +410,9 @@ func _on_interrupted_penalty(_spell: SpellData) -> void:
 
 
 func _draw() -> void:
+	var dir_now := int(_charge_dir) if is_charging else _facing
+	_set_visual_facing(dir_now)
+
 	# Lance Charge lock-on track telegraph during windup
 	if cast_bar.is_casting and cast_bar.current_spell != null and cast_bar.current_spell.id == &"lance_charge":
 		var p := cast_bar.get_progress()
@@ -415,38 +421,21 @@ func _draw() -> void:
 		var end_x := _charge_dir * track_len
 		var rect_x := minf(start_x, end_x)
 		var track_rect := Rect2(rect_x, -36.0, track_len, 72.0)
-		draw_rect(track_rect, Color(1.0, 0.2, 0.3, 0.12 + 0.22 * p))
-		draw_line(Vector2(0.0, 0.0), Vector2(end_x, 0.0), Color(1.0, 0.35, 0.42, 0.7 + 0.3 * p), 3.0)
-		draw_rect(track_rect, Color(1.0, 0.28, 0.38, 0.85), false, 2.0)
+		draw_rect(track_rect, Color(1.0, 0.2, 0.3, 0.14 + 0.24 * p))
+		draw_line(Vector2(0.0, 0.0), Vector2(end_x, 0.0), Color(1.0, 0.45, 0.38, 0.75 + 0.25 * p), 4.0)
+		draw_rect(track_rect, Color(1.0, 0.28, 0.38, 0.9), false, 2.5)
+
+	# Blazing spear charge shock-cone when charging
+	if is_charging:
+		var cone := PackedVector2Array([
+			Vector2(_charge_dir * 72.0, -4.0),
+			Vector2(_charge_dir * 12.0, -34.0),
+			Vector2(_charge_dir * 12.0, 26.0),
+		])
+		draw_colored_polygon(cone, Color(1.0, 0.72, 0.22, 0.42))
 
 	# Zealot buff aura
 	if _zealot_buff_timer > 0.0:
-		draw_arc(Vector2.ZERO, 52.0, 0.0, TAU, 36, Color(0.86, 0.38, 1.0, 0.75), 3.0)
-
-	var body_col := Color(0.54, 0.38, 0.16) if phase < 3 else Color(0.68, 0.16, 0.22)
-	if is_charging:
-		body_col = Color(1.0, 0.48, 0.22)
-	elif stagger.is_staggered:
-		body_col = Color(0.5, 0.48, 0.34)
-	if _hit_flash_timer > 0.0:
-		body_col = Color.WHITE
-
-	var half := body_size * 0.5
-	var draw_h := body_size.y * (0.72 if stagger.is_staggered else 1.0)
-	var rect := Rect2(-half.x, half.y - draw_h, body_size.x, draw_h)
-	var trim_col := Color(1.0, 0.86, 0.35) if phase < 3 else Color(1.0, 0.36, 0.42)
-
-	draw_rect(rect, body_col)
-	draw_rect(rect, trim_col, false, 3.0)
-
-	# Sanctum Inquisitor Lance silhouette
-	var lance_dir := _charge_dir if (is_charging or (cast_bar.is_casting and cast_bar.current_spell != null and cast_bar.current_spell.id == &"lance_charge")) else float(_facing)
-	var lance_len := 64.0 if is_charging else 48.0
-	draw_line(Vector2(0.0, -4.0), Vector2(lance_dir * lance_len, -4.0), trim_col, 5.0)
-	draw_circle(Vector2(lance_dir * lance_len, -4.0), 6.0, Color.WHITE if is_charging else trim_col)
-
-	# Visor
-	var visor_x := 8.0 if _facing > 0 else -20.0
-	draw_rect(Rect2(visor_x, rect.position.y + 16.0, 12.0, 7.0), Color(1.0, 0.94, 0.55))
+		draw_arc(Vector2.ZERO, 58.0, 0.0, TAU, 36, Color(0.86, 0.38, 1.0, 0.8), 3.5)
 
 	_draw_status_overlays()

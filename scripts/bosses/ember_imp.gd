@@ -21,6 +21,10 @@ func _init() -> void:
 	immune_to_hard_stun = false
 	is_main_boss = false
 	body_size = Vector2(32.0, 36.0)
+	sprite_path = "res://assets/sprites/ember_imp.png"
+	sprite_scale = Vector2(0.72, 0.72)
+	sprite_offset = Vector2(0.0, -4.0)
+	is_floating = true
 
 
 func _on_enemy_ready() -> void:
@@ -41,6 +45,7 @@ func _physics_process(delta: float) -> void:
 	var player := _get_player()
 	if player != null and not cast_bar.is_casting:
 		var dx := player.global_position.x - global_position.x
+		_set_visual_facing(1 if dx >= 0.0 else -1)
 		if absf(dx) <= 135.0:
 			velocity.x = 0.0
 			cast_bar.start_cast(_spell_self_destruct)
@@ -73,11 +78,7 @@ func _on_interrupted_penalty(_spell: SpellData) -> void:
 
 
 func _draw() -> void:
-	var r := 16.0 + 2.5 * sin(_pulse)
+	var r := 24.0 + 3.0 * sin(_pulse)
 	var col := Color(1.0, 0.42, 0.14) if not cast_bar.is_casting else Color(0.86, 0.32, 1.0)
-	if _hit_flash_timer > 0.0:
-		col = Color.WHITE
-	draw_circle(Vector2.ZERO, r + 6.0, Color(col.r, col.g, col.b, 0.22))
-	draw_circle(Vector2.ZERO, r, col)
-	draw_circle(Vector2.ZERO, r * 0.45, Color(1.0, 0.94, 0.55))
+	draw_circle(Vector2.ZERO, r, Color(col.r, col.g, col.b, 0.16))
 	_draw_status_overlays()

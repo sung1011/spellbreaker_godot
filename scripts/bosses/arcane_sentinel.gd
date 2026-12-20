@@ -20,6 +20,9 @@ func _init() -> void:
 	immune_to_hard_stun = false
 	is_main_boss = false
 	body_size = Vector2(46.0, 66.0)
+	sprite_path = "res://assets/sprites/arcane_sentinel.png"
+	sprite_scale = Vector2(0.76, 0.76)
+	sprite_offset = Vector2(0.0, -8.0)
 
 
 func _on_enemy_ready() -> void:
@@ -156,28 +159,5 @@ func _on_interrupted_penalty(_spell: SpellData) -> void:
 
 
 func _draw() -> void:
-	var col := Color(0.32, 0.45, 0.78)
-	if stagger.is_staggered:
-		col = Color(0.55, 0.48, 0.35)
-	elif status.is_stunned():
-		col = Color(0.52, 0.40, 0.72)
-	if _hit_flash_timer > 0.0:
-		col = Color.WHITE
-
-	var half := body_size * 0.5
-	var draw_h := body_size.y * (0.78 if stagger.is_staggered else 1.0)
-	var rect := Rect2(-half.x, half.y - draw_h, body_size.x, draw_h)
-	draw_rect(rect, col)
-	draw_rect(rect, Color(0.75, 0.86, 1.0), false, 2.0)
-
-	# Sentinel eye / visor
-	var eye_x := 8.0 if _facing > 0 else -18.0
-	var eye_col := Color(1.0, 0.85, 0.25) if cast_bar.is_casting else Color(1.0, 0.35, 0.45)
-	draw_rect(Rect2(eye_x, rect.position.y + 12.0, 12.0, 8.0), eye_col)
-
-	# Arcane staff silhouette
-	var staff_x := float(_facing) * 26.0
-	draw_line(Vector2(staff_x, rect.position.y + 4.0), Vector2(staff_x, half.y), Color(0.82, 0.9, 1.0), 3.5)
-	draw_circle(Vector2(staff_x, rect.position.y + 2.0), 6.0, eye_col)
-
+	_set_visual_facing(_facing)
 	_draw_status_overlays()

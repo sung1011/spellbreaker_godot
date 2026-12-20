@@ -3,6 +3,8 @@ extends CharacterBody2D
 
 signal defeated(enemy: EnemyBase)
 
+const COMBAT_FX_SHADER := preload("res://assets/shaders/sprite_combat_fx.gdshader")
+
 @export var display_name: String = "Enemy"
 @export var max_hp: float = 200.0
 @export var max_stagger: float = 100.0
@@ -10,6 +12,11 @@ signal defeated(enemy: EnemyBase)
 @export var immune_to_hard_stun: bool = false
 @export var is_main_boss: bool = false
 @export var body_size: Vector2 = Vector2(44.0, 62.0)
+@export var sprite_path: String = ""
+@export var sprite_scale: Vector2 = Vector2(0.82, 0.82)
+@export var sprite_offset: Vector2 = Vector2(0.0, -6.0)
+@export var sprite_faces_left: bool = true
+@export var is_floating: bool = false
 
 var health: HealthComponent
 var stagger: StaggerComponent
@@ -18,6 +25,10 @@ var cast_bar: CastBarComponent
 var hurtbox: HurtboxComponent
 var world_cast_bar: WorldCastBar
 
+var _sprite: Sprite2D = null
+var _sprite_mat: ShaderMaterial = null
+var _visual_facing: int = -1
+var _anim_time: float = 0.0
 var _active_telegraphs: Array[TelegraphZone] = []
 var _hit_flash_timer: float = 0.0
 var _star_angle: float = 0.0
@@ -84,8 +95,11 @@ func _ready() -> void:
 	add_child(hurtbox)
 	hurtbox.hit_received.connect(_on_hit_received)
 
+	_setup_visual_sprite()
+
 	world_cast_bar = WorldCastBar.new()
-	world_cast_bar.position = Vector2(0.0, -body_size.y * 0.5 - 32.0)
+	world_cast_bar.position = Vector2(0.0, -body_size.y * 0.5 - 38.0)
+	world_cast_bar.z_index = 25
 	add_child(world_cast_bar)
 	world_cast_bar.bind(cast_bar)
 
@@ -93,6 +107,30 @@ func _ready() -> void:
 		GameEvents.boss_registered.emit(self)
 
 	_on_enemy_ready()
+
+
+func _setup_visual_sprite() -> void:
+	if sprite_path.is_empty():
+		return
+	var tex := load(sprite_path) as Texture2D
+	if tex == null:
+		return
+	_sprite = Sprite2D.new()
+	_sprite.name = "VisualSprite"
+	_sprite.texture = tex
+	_sprite.position = sprite_offset
+	_sprite.scale = sprite_scale
+	_sprite.z_index = 2
+	_sprite_mat = ShaderMaterial.new()
+	_sprite_mat.shader = COMBAT_FX_SHADER
+	_sprite.material = _sprite_mat
+	add_child(_sprite)
+
+
+func _set_visual_facing(face_dir: int) -> void:
+	_visual_facing = 1 if face_dir >= 0 else -1
+	if _sprite != null:
+		_sprite.flip_h = (_visual_facing > 0) if sprite_faces_left else (_visual_facing < 0)
 
 
 func _exit_tree() -> void:
@@ -131,9 +169,48 @@ func _cancel_all_telegraphs() -> void:
 
 
 func _tick_base_visuals(delta: float) -> void:
+	_anim_time += delta
 	_hit_flash_timer = maxf(0.0, _hit_flash_timer - delta)
 	if status.is_stunned() or stagger.is_staggered:
 		_star_angle += delta * 5.0
+	_update_sprite_fx()
+
+
+func _update_sprite_fx() -> void:
+	if _sprite == null:
+		return
+	var breath := sin(_anim_time * 3.4)
+	var bob_y := sin(_anim_time * 3.0) * 6.0 if is_floating else 0.0
+	var sx := sprite_scale.x * (1.0 + breath * 0.024)
+	var sy := sprite_scale.y * (1.0 - breath * 0.024)
+	var y_drop := 0.0
+	if stagger.is_staggered:
+		sx = sprite_scale.x * 1.08
+		sy = sprite_scale.y * 0.78
+		y_drop = body_size.y * 0.12
+	elif _hit_flash_timer > 0.0:
+		sx = sprite_scale.x * 1.09
+		sy = sprite_scale.y * 0.93
+	_sprite.scale = Vector2(sx, sy)
+	_sprite.position = sprite_offset + Vector2(0.0, bob_y + y_drop)
+
+	if _sprite_mat != null:
+		_sprite_mat.set_shader_parameter("hit_flash", clampf(_hit_flash_timer / 0.08, 0.0, 1.0))
+		_sprite_mat.set_shader_parameter("stagger_tint", 1.0 if stagger.is_staggered else 0.0)
+		if cast_bar.is_casting and cast_bar.current_spell != null:
+			var sp := cast_bar.current_spell
+			var pulse := 0.55 + 0.45 * sin(_anim_time * 12.0)
+			var rcol := sp.get_display_color(SaveManager.is_colorblind_palette())
+			_sprite_mat.set_shader_parameter("rim_color", rcol)
+			_sprite_mat.set_shader_parameter("rim_strength", pulse)
+		elif stagger.is_staggered:
+			_sprite_mat.set_shader_parameter("rim_color", Color(1.0, 0.86, 0.28, 1.0))
+			_sprite_mat.set_shader_parameter("rim_strength", 0.9)
+		elif status.is_stunned():
+			_sprite_mat.set_shader_parameter("rim_color", Color(0.75, 0.48, 1.0, 1.0))
+			_sprite_mat.set_shader_parameter("rim_strength", 0.75)
+		else:
+			_sprite_mat.set_shader_parameter("rim_strength", 0.0)
 
 
 func _on_hit_received(attack: CombatAttack) -> void:
@@ -255,22 +332,45 @@ func _on_died() -> void:
 
 
 func _draw_status_overlays() -> void:
+	# Soft ground contact shadow beneath unit
+	var shadow_y := body_size.y * 0.5 + (6.0 if is_floating else 1.0)
+	var shadow_rx := body_size.x * 0.65
+	draw_set_transform(Vector2(0.0, shadow_y), 0.0, Vector2(1.0, 0.26))
+	draw_circle(Vector2.ZERO, shadow_rx, Color(0.02, 0.03, 0.07, 0.52))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# Rotating Arcane Magic Circle when casting (high raid-boss spectacle & readability!)
+	if cast_bar.is_casting and cast_bar.current_spell != null:
+		var sp := cast_bar.current_spell
+		var ccol := sp.get_display_color(SaveManager.is_colorblind_palette())
+		var p := cast_bar.get_progress()
+		var r := maxf(body_size.x, body_size.y) * (0.68 + 0.14 * p)
+		draw_circle(Vector2.ZERO, r, Color(ccol.r, ccol.g, ccol.b, 0.08))
+		draw_arc(Vector2.ZERO, r, 0.0, TAU, 40, Color(ccol.r, ccol.g, ccol.b, 0.55), 2.0)
+		draw_arc(Vector2.ZERO, r * 0.84, _anim_time * 1.8, _anim_time * 1.8 + PI * 1.4, 24, Color(ccol.r, ccol.g, ccol.b, 0.45), 1.5)
+		for k in range(4):
+			var a := _anim_time * 1.6 + k * (PI * 0.5)
+			var p1 := Vector2.from_angle(a) * (r * 0.86)
+			var p2 := Vector2.from_angle(a + PI * 0.5) * (r * 0.86)
+			draw_line(p1, p2, Color(ccol.r, ccol.g, ccol.b, 0.32), 1.2)
+
 	# Overhead mini HP & Stagger bar for non-main-boss enemies
 	if not is_main_boss:
-		var w := maxf(54.0, body_size.x + 14.0)
-		var top_y := -body_size.y * 0.5 - 14.0
-		draw_rect(Rect2(-w * 0.5, top_y, w, 6.0), Color(0.08, 0.1, 0.16, 0.9))
+		var w := maxf(58.0, body_size.x + 16.0)
+		var top_y := -body_size.y * 0.5 - 20.0
+		draw_rect(Rect2(-w * 0.5 - 1.5, top_y - 1.5, w + 3.0, 9.0), Color(0.04, 0.06, 0.11, 0.92))
 		draw_rect(Rect2(-w * 0.5, top_y, w * health.get_ratio(), 6.0), Color(0.95, 0.28, 0.38))
+		draw_rect(Rect2(-w * 0.5, top_y, w * health.get_ratio(), 2.0), Color(1.0, 0.65, 0.72, 0.6))
 		if uses_stagger_bar:
-			draw_rect(Rect2(-w * 0.5, top_y + 7.0, w, 3.0), Color(0.12, 0.14, 0.2, 0.9))
+			draw_rect(Rect2(-w * 0.5, top_y + 7.5, w, 3.0), Color(0.10, 0.12, 0.18, 0.92))
 			var st_col := Color(1.0, 0.85, 0.25) if stagger.is_staggered else Color(0.92, 0.95, 1.0)
-			draw_rect(Rect2(-w * 0.5, top_y + 7.0, w * stagger.get_ratio(), 3.0), st_col)
+			draw_rect(Rect2(-w * 0.5, top_y + 7.5, w * stagger.get_ratio(), 3.0), st_col)
 
 	# Spinning stun / stagger stars
 	if status.is_stunned() or stagger.is_staggered:
-		var orbit_center := Vector2(0.0, -body_size.y * 0.5 - 10.0)
+		var orbit_center := Vector2(0.0, -body_size.y * 0.5 - 14.0)
 		for i in 3:
 			var a := _star_angle + i * (TAU / 3.0)
-			var p := orbit_center + Vector2(cos(a) * 20.0, sin(a) * 6.0)
-			draw_circle(p, 4.0, Color(1.0, 0.88, 0.25))
-			draw_circle(p, 2.0, Color.WHITE)
+			var p := orbit_center + Vector2(cos(a) * 24.0, sin(a) * 7.0)
+			draw_circle(p, 4.5, Color(1.0, 0.88, 0.25))
+			draw_circle(p, 2.2, Color.WHITE)

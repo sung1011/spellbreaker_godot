@@ -16,6 +16,10 @@ func _init() -> void:
 	immune_to_hard_stun = false
 	is_main_boss = false
 	body_size = Vector2(40.0, 46.0)
+	sprite_path = "res://assets/sprites/void_grimoire.png"
+	sprite_scale = Vector2(0.76, 0.76)
+	sprite_offset = Vector2(0.0, 0.0)
+	is_floating = true
 
 
 func _on_enemy_ready() -> void:
@@ -61,13 +65,5 @@ func _on_interrupted_penalty(_spell: SpellData) -> void:
 
 func _draw() -> void:
 	var pulse := 0.5 + 0.5 * sin(_bob_time * 3.0)
-	var col := Color(0.58, 0.24, 0.92).lerp(Color(0.22, 0.88, 1.0), pulse * 0.45)
-	if _hit_flash_timer > 0.0:
-		col = Color.WHITE
-
-	# Floating spellbook visual
-	draw_circle(Vector2.ZERO, 34.0 + pulse * 5.0, Color(0.24, 0.85, 1.0, 0.16))
-	draw_rect(Rect2(-20.0, -23.0, 40.0, 46.0), col)
-	draw_rect(Rect2(-20.0, -23.0, 40.0, 46.0), Color(1.0, 0.9, 0.4), false, 2.5)
-	draw_line(Vector2(0.0, -21.0), Vector2(0.0, 21.0), Color(1.0, 0.95, 0.7), 2.0)
+	draw_circle(Vector2.ZERO, 36.0 + pulse * 6.0, Color(0.24, 0.85, 1.0, 0.14))
 	_draw_status_overlays()

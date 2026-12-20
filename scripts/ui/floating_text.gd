@@ -37,5 +37,5 @@ func _draw() -> void:
 	var font_size := int(roundf(15.0 * scale_mult))
 	var shadow := Color(0.03, 0.04, 0.08, alpha * 0.9)
 	var main := Color(color.r, color.g, color.b, alpha)
-	draw_string(font, Vector2(-120.0 + 1.5, 1.5), text, HORIZONTAL_ALIGNMENT_CENTER, 240.0, font_size, shadow)
-	draw_string(font, Vector2(-120.0, 0.0), text, HORIZONTAL_ALIGNMENT_CENTER, 240.0, font_size, main)
+	draw_string(font, Vector2(-230.0 + 1.5, 1.5), text, HORIZONTAL_ALIGNMENT_CENTER, 460.0, font_size, shadow)
+	draw_string(font, Vector2(-230.0, 0.0), text, HORIZONTAL_ALIGNMENT_CENTER, 460.0, font_size, main)

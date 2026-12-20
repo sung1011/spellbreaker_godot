@@ -126,6 +126,7 @@ func _draw() -> void:
 
 	var fill_rect := Rect2(rect.position, Vector2(rect.size.x * _progress, rect.size.y))
 	draw_rect(fill_rect, fill_col)
+	draw_rect(Rect2(rect.position, Vector2(rect.size.x * _progress, rect.size.y * 0.35)), Color(1.0, 1.0, 1.0, 0.25))
 
 	# Draw 0.35s Last-Second Kick marker on interruptible & stunnable casts
 	if not is_player_bar and (_active_spell.interruptible or _active_spell.requires_stun_to_interrupt) and _active_spell.cast_time > _active_spell.last_second_window:
@@ -150,12 +151,14 @@ func _draw() -> void:
 
 	if font != null:
 		var title := "%s %.1fs" % [_active_spell.display_name, _remaining]
+		var pill_rect := Rect2(rect.position.x - 16.0, rect.position.y - 19.0, rect.size.x + 32.0, 16.0)
+		draw_rect(pill_rect, Color(0.03, 0.05, 0.10, 0.82))
 		draw_string(
 			font,
-			Vector2(rect.position.x - 16.0, rect.position.y - 5.0),
+			Vector2(pill_rect.position.x, rect.position.y - 6.0),
 			title,
 			HORIZONTAL_ALIGNMENT_CENTER,
-			rect.size.x + 32.0,
+			pill_rect.size.x,
 			11,
 			Color.WHITE
 		)

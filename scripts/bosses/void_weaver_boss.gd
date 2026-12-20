@@ -29,6 +29,10 @@ func _init() -> void:
 	immune_to_hard_stun = true
 	is_main_boss = true
 	body_size = Vector2(58.0, 84.0)
+	sprite_path = "res://assets/sprites/void_weaver.png"
+	sprite_scale = Vector2(0.84, 0.84)
+	sprite_offset = Vector2(0.0, -14.0)
+	is_floating = true
 
 
 func _on_enemy_ready() -> void:
@@ -257,7 +261,7 @@ func _spawn_void_grimoire() -> void:
 		grimoire.tree_exited.connect(func() -> void: _active_grimoires.erase(grimoire))
 		_active_grimoires.append(grimoire)
 		if not is_mythic:
-			CombatFeel.spawn_text(spot + Vector2(0.0, -52.0), "高台魔典出现! 快冲锋打断!", Color(0.28, 0.92, 1.0), 1.2)
+			CombatFeel.spawn_text(spot + Vector2(0.0, -96.0), "高台魔典出现! 快冲锋打断!", Color(0.28, 0.92, 1.0), 1.18)
 
 
 func _on_grimoire_interrupted(grimoire: VoidGrimoire) -> void:
@@ -301,40 +305,21 @@ func _on_interrupted_penalty(_spell: SpellData) -> void:
 
 
 func _draw() -> void:
+	_set_visual_facing(_facing)
 	# Teleport blink aura
 	if _blink_fx_timer > 0.0:
 		var a := _blink_fx_timer / 0.25
-		draw_circle(Vector2.ZERO, 64.0 * (1.2 - a * 0.5), Color(0.68, 0.3, 1.0, a * 0.5))
+		draw_circle(Vector2.ZERO, 72.0 * (1.2 - a * 0.5), Color(0.68, 0.3, 1.0, a * 0.45))
+		draw_arc(Vector2.ZERO, 80.0 * (1.1 - a * 0.4), 0.0, TAU, 36, Color(0.86, 0.58, 1.0, a * 0.85), 3.0)
+
+	# Phase 2 crimson-violet power aura
+	if phase >= 2 and not stagger.is_staggered:
+		draw_arc(Vector2(0.0, -8.0), 62.0, 0.0, TAU, 36, Color(0.92, 0.26, 0.72, 0.28), 3.0)
 
 	# Interruptible Siphon visual pull rings (screams "KICK ME!")
 	if cast_bar.is_casting and cast_bar.current_spell != null and cast_bar.current_spell.id == &"void_siphon":
-		var r := lerpf(92.0, 26.0, fmod(_siphon_pulse * 0.25, 1.0))
-		draw_arc(Vector2.ZERO, r, 0.0, TAU, 36, Color(0.22, 0.9, 1.0, 0.8), 3.0)
-		draw_arc(Vector2.ZERO, r * 0.65, 0.0, TAU, 28, Color(1.0, 0.86, 0.28, 0.65), 2.0)
-
-	var body_col := Color(0.36, 0.16, 0.58) if phase == 1 else Color(0.56, 0.12, 0.48)
-	if stagger.is_staggered:
-		body_col = Color(0.58, 0.48, 0.3)
-	if _hit_flash_timer > 0.0:
-		body_col = Color.WHITE
-
-	var half := body_size * 0.5
-	var draw_h := body_size.y * (0.72 if stagger.is_staggered else 1.0)
-	var rect := Rect2(-half.x, half.y - draw_h, body_size.x, draw_h)
-
-	# Boss cloak & shoulder silhouette
-	draw_rect(rect, body_col)
-	var trim_col := Color(0.85, 0.55, 1.0) if phase == 1 else Color(1.0, 0.38, 0.62)
-	draw_rect(rect, trim_col, false, 3.0)
-
-	# Crown / Halo
-	var crown_y := rect.position.y - 8.0
-	draw_line(Vector2(-18.0, crown_y), Vector2(0.0, crown_y - 10.0), trim_col, 3.0)
-	draw_line(Vector2(0.0, crown_y - 10.0), Vector2(18.0, crown_y), trim_col, 3.0)
-
-	# Glowing Void Eyes
-	var eye_offset := 8.0 if _facing > 0 else -16.0
-	var eye_col := Color(1.0, 0.88, 0.28) if (cast_bar.is_casting and cast_bar.current_spell.interruptible) else Color(1.0, 0.28, 0.45)
-	draw_rect(Rect2(eye_offset, rect.position.y + 18.0, 14.0, 7.0), eye_col)
+		var r := lerpf(98.0, 26.0, fmod(_siphon_pulse * 0.25, 1.0))
+		draw_arc(Vector2.ZERO, r, 0.0, TAU, 36, Color(0.22, 0.9, 1.0, 0.85), 3.5)
+		draw_arc(Vector2.ZERO, r * 0.65, 0.0, TAU, 28, Color(1.0, 0.86, 0.28, 0.7), 2.5)
 
 	_draw_status_overlays()

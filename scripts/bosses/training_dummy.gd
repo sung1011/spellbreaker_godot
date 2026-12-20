@@ -20,6 +20,9 @@ func _init() -> void:
 	immune_to_hard_stun = false
 	is_main_boss = false
 	body_size = Vector2(44.0, 62.0)
+	sprite_path = "res://assets/sprites/training_dummy.png"
+	sprite_scale = Vector2(0.76, 0.76)
+	sprite_offset = Vector2(0.0, -4.0)
 
 
 func configure_dummy(p_name: String, p_tier: SpellData.CastTier, p_spell_title: String, p_duration: float = 2.4, p_channel: bool = false) -> void:
@@ -87,26 +90,9 @@ func _draw() -> void:
 	elif dummy_tier == SpellData.CastTier.UNINTERRUPTIBLE:
 		accent = Color(1.0, 0.28, 0.38)
 
-	var fill := Color(0.16, 0.20, 0.30)
-	if stagger.is_staggered:
-		fill = Color(0.48, 0.42, 0.26)
-	elif status.is_stunned():
-		fill = Color(0.34, 0.20, 0.48)
-	if _hit_flash_timer > 0.0:
-		fill = Color.WHITE
-
 	var half := body_size * 0.5
-	var rect := Rect2(-half.x, -half.y, body_size.x, body_size.y)
-	draw_rect(rect, fill)
-	draw_rect(rect, accent, false, 2.5)
-
-	# Crosshair target emblem on dummy chest
-	draw_arc(Vector2.ZERO, 12.0, 0.0, TAU, 24, accent, 2.0)
-	draw_line(Vector2(-16.0, 0.0), Vector2(16.0, 0.0), accent, 1.5)
-	draw_line(Vector2(0.0, -16.0), Vector2(0.0, 16.0), accent, 1.5)
-
 	var font := ThemeDB.fallback_font
 	if font != null:
-		draw_string(font, Vector2(-70.0, half.y + 16.0), display_name, HORIZONTAL_ALIGNMENT_CENTER, 140.0, 11.5, accent)
+		draw_string(font, Vector2(-78.0, half.y + 18.0), display_name, HORIZONTAL_ALIGNMENT_CENTER, 156.0, 11.5, accent)
 
 	_draw_status_overlays()
