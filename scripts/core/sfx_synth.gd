@@ -3,6 +3,7 @@ extends Node
 const SAMPLE_RATE := 22050
 const POOL_SIZE := 10
 
+var muted: bool = false
 var _streams: Dictionary = {}
 var _players: Array[AudioStreamPlayer] = []
 var _next_player_idx: int = 0
@@ -19,7 +20,7 @@ func _ready() -> void:
 
 
 func play(sfx_name: StringName, pitch_jitter: float = 0.05, volume_offset_db: float = 0.0) -> void:
-	if not _streams.has(sfx_name):
+	if muted or not _streams.has(sfx_name):
 		return
 	var player := _players[_next_player_idx]
 	_next_player_idx = (_next_player_idx + 1) % POOL_SIZE

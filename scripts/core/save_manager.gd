@@ -1,6 +1,6 @@
 extends Node
-## Persistent JSON record manager tracking best grade, fastest clear time, peak DPS,
-## and zero-hit badges per (encounter_key, difficulty_tier), plus user preferences.
+## Persistent JSON record & accessibility/preferences manager.
+## Stores per-(encounter_key, difficulty_tier) records plus user settings.
 
 const DEFAULT_SAVE_PATH := "user://spellbreaker_records.json"
 const GRADE_RANK := {
@@ -13,10 +13,16 @@ const GRADE_RANK := {
 
 var save_path: String = DEFAULT_SAVE_PATH
 var _data: Dictionary = {
-	"version": 1,
+	"version": 2,
 	"preferences": {
 		"difficulty_tier": DifficultyConfig.Tier.NORMAL,
 		"talent_spec": TalentBuild.Spec.BREAKER,
+		"screen_shake_enabled": true,
+		"colorblind_palette": false,
+		"sfx_muted": false,
+		"bgm_muted": false,
+		"free_mouse_aim": false,
+		"tutorial_completed": false,
 	},
 	"records": {},
 }
@@ -24,13 +30,48 @@ var _data: Dictionary = {
 
 func _ready() -> void:
 	load_records()
-	_sync_preferences_to_stats()
+	_sync_preferences_to_runtime()
 
 
-func _sync_preferences_to_stats() -> void:
+func _sync_preferences_to_runtime() -> void:
 	var prefs: Dictionary = _data.get("preferences", {})
 	CombatStats.set_difficulty(int(prefs.get("difficulty_tier", DifficultyConfig.Tier.NORMAL)))
 	CombatStats.set_talent(int(prefs.get("talent_spec", TalentBuild.Spec.BREAKER)))
+	SfxSynth.muted = bool(prefs.get("sfx_muted", false))
+	BgmSynth.set_muted(bool(prefs.get("bgm_muted", false)))
+
+
+func get_setting(key: String, default_value: Variant = false) -> Variant:
+	var prefs: Dictionary = _data.get("preferences", {})
+	return prefs.get(key, default_value)
+
+
+func set_setting(key: String, value: Variant, persist: bool = true) -> void:
+	var prefs: Dictionary = _data.get("preferences", {})
+	prefs[key] = value
+	_data["preferences"] = prefs
+	if key == "sfx_muted":
+		SfxSynth.muted = bool(value)
+	elif key == "bgm_muted":
+		BgmSynth.set_muted(bool(value))
+	if persist:
+		save_records()
+
+
+func is_screen_shake_enabled() -> bool:
+	return bool(get_setting("screen_shake_enabled", true))
+
+
+func is_colorblind_palette() -> bool:
+	return bool(get_setting("colorblind_palette", false))
+
+
+func is_tutorial_completed() -> bool:
+	return bool(get_setting("tutorial_completed", false))
+
+
+func mark_tutorial_completed() -> void:
+	set_setting("tutorial_completed", true, true)
 
 
 func make_record_key(encounter_key: String, difficulty_tier: int) -> String:
@@ -51,8 +92,12 @@ func load_records(custom_path: String = "") -> bool:
 	if not (parsed is Dictionary):
 		return false
 	var dict := parsed as Dictionary
-	_data["version"] = int(dict.get("version", 1))
-	_data["preferences"] = dict.get("preferences", _data["preferences"]).duplicate(true)
+	_data["version"] = int(dict.get("version", 2))
+	var loaded_prefs: Dictionary = dict.get("preferences", {})
+	var merged_prefs: Dictionary = _data["preferences"].duplicate(true)
+	for k in loaded_prefs.keys():
+		merged_prefs[k] = loaded_prefs[k]
+	_data["preferences"] = merged_prefs
 	_data["records"] = dict.get("records", {}).duplicate(true)
 	return true
 

@@ -109,18 +109,20 @@ func _draw() -> void:
 	draw_rect(rect.grow(2.0), bg_col)
 
 	var in_last_sec := _cast_bar != null and _cast_bar.is_in_last_second_window()
-	var fill_col := _active_spell.bar_color
+	var cb_mode := SaveManager.is_colorblind_palette()
+	var base_col := _active_spell.get_display_color(cb_mode)
+	var fill_col := base_col
 	var border_col := fill_col.lightened(0.25)
 	if not is_player_bar and _active_spell.interruptible:
 		var pulse := 0.5 + 0.5 * sin(_pulse_time)
-		fill_col = Color(1.0, 0.96, 0.58) if in_last_sec else Color(0.18, 0.85, 1.0).lerp(Color(1.0, 0.84, 0.25), pulse * 0.55)
+		fill_col = Color(1.0, 0.96, 0.58) if in_last_sec else (base_col.lerp(Color.WHITE, pulse * 0.3) if cb_mode else Color(0.18, 0.85, 1.0).lerp(Color(1.0, 0.84, 0.25), pulse * 0.55))
 		border_col = Color(1.0, 0.95, 0.55, 0.85 + 0.15 * pulse)
 	elif not is_player_bar and _active_spell.requires_stun_to_interrupt:
 		var pulse := 0.5 + 0.5 * sin(_pulse_time)
-		fill_col = Color(0.95, 0.78, 1.0) if in_last_sec else Color(0.72, 0.32, 1.0).lerp(Color(0.95, 0.62, 1.0), pulse * 0.4)
-		border_col = Color(0.88, 0.56, 1.0)
+		fill_col = Color(1.0, 0.92, 0.72) if in_last_sec else base_col.lerp(Color.WHITE, pulse * 0.25)
+		border_col = base_col.lightened(0.2)
 	elif not is_player_bar and not _active_spell.interruptible and not _active_spell.requires_stun_to_interrupt:
-		border_col = Color(1.0, 0.3, 0.42)
+		border_col = base_col.lightened(0.15)
 
 	var fill_rect := Rect2(rect.position, Vector2(rect.size.x * _progress, rect.size.y))
 	draw_rect(fill_rect, fill_col)
@@ -137,10 +139,10 @@ func _draw() -> void:
 	# Badge on left side for instant visual recognition
 	if not is_player_bar:
 		var badge_rect := Rect2(rect.position.x - 24.0, rect.position.y - 2.0, 20.0, rect.size.y + 4.0)
-		var badge_bg := Color(0.98, 0.78, 0.18) if _active_spell.interruptible else Color(0.85, 0.16, 0.28)
+		var badge_bg := base_col if cb_mode else (Color(0.98, 0.78, 0.18) if _active_spell.interruptible else Color(0.85, 0.16, 0.28))
 		var badge_txt := "!" if _active_spell.interruptible else "X"
 		if _active_spell.requires_stun_to_interrupt:
-			badge_bg = Color(0.7, 0.3, 0.98)
+			badge_bg = base_col if cb_mode else Color(0.7, 0.3, 0.98)
 			badge_txt = "S"
 		draw_rect(badge_rect, badge_bg)
 		if font != null:

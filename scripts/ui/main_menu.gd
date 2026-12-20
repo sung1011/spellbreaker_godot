@@ -17,8 +17,9 @@ var selected_encounter_idx: int = 5
 var _diff_rects: Array[Rect2] = []
 var _talent_rects: Array[Rect2] = []
 var _card_rects: Array[Rect2] = []
+var _tutorial_btn_rect: Rect2 = Rect2(56.0, 622.0, 356.0, 52.0)
+var _start_btn_rect: Rect2 = Rect2(436.0, 622.0, 490.0, 52.0)
 var _training_btn_rect: Rect2 = Rect2(950.0, 622.0, 274.0, 52.0)
-var _start_btn_rect: Rect2 = Rect2(440.0, 622.0, 486.0, 52.0)
 var _pulse: float = 0.0
 
 
@@ -83,7 +84,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif kev.physical_keycode == KEY_B:
 			_select_talent(CombatStats.cycle_talent())
 		elif kev.physical_keycode == KEY_M:
-			BgmSynth.toggle_mute()
+			SaveManager.set_setting("bgm_muted", not BgmSynth.muted)
+		elif kev.physical_keycode == KEY_T:
+			launch_tutorial()
 		elif kev.physical_keycode == KEY_0:
 			launch_training_room()
 		elif kev.physical_keycode == KEY_ENTER or kev.physical_keycode == KEY_KP_ENTER or kev.physical_keycode == KEY_SPACE:
@@ -115,6 +118,9 @@ func _handle_click(pos: Vector2, is_double: bool) -> void:
 			if is_double or already_selected:
 				launch_selected_trial()
 			return
+	if _tutorial_btn_rect.has_point(pos):
+		launch_tutorial()
+		return
 	if _training_btn_rect.has_point(pos):
 		launch_training_room()
 		return
@@ -132,6 +138,13 @@ func _select_talent(spec: int) -> void:
 	CombatStats.set_talent(spec)
 	SaveManager.save_preferences(CombatStats.difficulty_tier, CombatStats.talent_spec)
 	SfxSynth.play(&"charge", 0.04, -3.0)
+
+
+func launch_tutorial() -> void:
+	CombatStats.pending_encounter_mode = ArenaController.EncounterMode.TUTORIAL
+	SaveManager.save_preferences(CombatStats.difficulty_tier, CombatStats.talent_spec)
+	SfxSynth.play(&"interrupt", 0.03, 0.5)
+	get_tree().change_scene_to_file("res://scenes/main/arena.tscn")
 
 
 func launch_training_room() -> void:
@@ -243,7 +256,14 @@ func _draw() -> void:
 		else:
 			draw_string(font, Vector2(rect.position.x + 14.0, rec_y + 14.0), "未通关 — 选中按 Enter 或双击开战", HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 28.0, 10.8, Color(0.52, 0.6, 0.72))
 
-	# Primary Launch Button & Training Room Button
+	# Tutorial, Primary Launch & Training Room Buttons
+	var tut_done := SaveManager.is_tutorial_completed()
+	var tut_col := Color(0.38, 0.92, 0.62) if tut_done else Color(1.0, 0.86, 0.28)
+	draw_rect(_tutorial_btn_rect, Color(tut_col.r, tut_col.g, tut_col.b, 0.16))
+	draw_rect(_tutorial_btn_rect, tut_col, false, 2.0)
+	var tut_lbl := "新手教学 [T]  (已完成 ✓)" if tut_done else "★ 3步新手教学 [T]  (推荐首次体验)"
+	draw_string(font, _tutorial_btn_rect.position + Vector2(0.0, 33.0), tut_lbl, HORIZONTAL_ALIGNMENT_CENTER, _tutorial_btn_rect.size.x, 13.5, tut_col)
+
 	var glow := 0.5 + 0.5 * sin(_pulse)
 	var btn_col := Color(0.22, 0.86, 1.0).lerp(Color(1.0, 0.86, 0.32), glow * 0.45)
 	draw_rect(_start_btn_rect, Color(btn_col.r, btn_col.g, btn_col.b, 0.24))
@@ -255,7 +275,7 @@ func _draw() -> void:
 	draw_rect(_training_btn_rect, Color(0.45, 0.92, 1.0), false, 2.0)
 	draw_string(font, _training_btn_rect.position + Vector2(0.0, 33.0), "训练木桩房  [0]", HORIZONTAL_ALIGNMENT_CENTER, _training_btn_rect.size.x, 14.5, Color(0.45, 0.94, 1.0))
 
-	draw_string(font, Vector2(56.0, 700.0), "方向键/WASD/鼠标 选关 | 1-6 快捷开战 | 0 训练房 | Tab 难度 | B 流派 | M 静音 | 战斗中 F 切瞄准 · Esc 暂停", HORIZONTAL_ALIGNMENT_CENTER, 1168.0, 11.0, Color(0.62, 0.7, 0.84))
+	draw_string(font, Vector2(56.0, 700.0), "方向键/鼠标 选关 | 1-6 开战 | T 教学 | 0 木桩房 | Tab 难度 | B 流派 | M 静音 | 战斗中 Esc 暂停与无障碍设置", HORIZONTAL_ALIGNMENT_CENTER, 1168.0, 11.0, Color(0.62, 0.7, 0.84))
 
 
 func _grade_color(grade: String) -> Color:

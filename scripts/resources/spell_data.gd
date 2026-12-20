@@ -54,3 +54,16 @@ func get_cast_tier() -> CastTier:
 	if interruptible:
 		return CastTier.INTERRUPTIBLE
 	return CastTier.UNINTERRUPTIBLE
+
+
+func get_display_color(colorblind: bool = false) -> Color:
+	if not colorblind:
+		return bar_color
+	# Okabe-Ito high-contrast colorblind-safe palette paired with ! / S / X badges
+	match get_cast_tier():
+		CastTier.INTERRUPTIBLE:
+			return Color("009e73") if is_channel else Color("0072b2")  # Vivid Blue
+		CastTier.STUNNABLE_ONLY:
+			return Color("e69f00")  # High-contrast Amber Orange
+		_:
+			return Color("cc79a7")  # Distinct Magenta-Rose

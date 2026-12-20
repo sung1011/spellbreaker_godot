@@ -1,7 +1,7 @@
 class_name ArenaController
 extends Node2D
 
-enum EncounterMode { ELITE_ONLY, BOSS_ONLY, GAUNTLET, VAELK_ONLY, RAGG_ONLY, TRAINING_ROOM, TWINS_ONLY }
+enum EncounterMode { ELITE_ONLY, BOSS_ONLY, GAUNTLET, VAELK_ONLY, RAGG_ONLY, TRAINING_ROOM, TWINS_ONLY, TUTORIAL }
 
 const FLOOR_Y := 638.0
 const ARENA_W := 1280.0
@@ -11,6 +11,7 @@ var _camera: Camera2D
 var _player: PlayerController
 var _hud: CombatHUD
 var _pause_overlay: PauseOverlay
+var _tutorial_ctrl: TutorialController = null
 var _entities_root: Node2D
 var _p2_platforms: Array[StaticBody2D] = []
 var _p2_platforms_active: bool = false
@@ -33,6 +34,7 @@ func _ready() -> void:
 
 	_player = PlayerController.new()
 	_player.name = "Player"
+	_player.free_mouse_aim = bool(SaveManager.get_setting("free_mouse_aim", false))
 	_entities_root.add_child(_player)
 
 	_build_sanctum_pillars()
@@ -50,6 +52,9 @@ func _ready() -> void:
 	_pause_overlay.difficulty_cycled.connect(_on_cycle_difficulty)
 	_pause_overlay.talent_cycled.connect(_on_cycle_talent)
 	_pause_overlay.aim_toggled.connect(_on_toggle_aim)
+	_pause_overlay.shake_toggled.connect(_on_toggle_shake)
+	_pause_overlay.colorblind_toggled.connect(_on_toggle_colorblind)
+	_pause_overlay.sfx_toggled.connect(_on_toggle_sfx)
 	_pause_overlay.bgm_toggled.connect(_on_toggle_bgm)
 	_pause_overlay.return_to_lobby_requested.connect(_return_to_lobby)
 
@@ -73,7 +78,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if _pause_overlay.is_open:
 			return
-		if key_ev.physical_keycode == KEY_0:
+		if key_ev.physical_keycode == KEY_T:
+			_start_mode(EncounterMode.TUTORIAL)
+		elif key_ev.physical_keycode == KEY_0:
 			_start_mode(EncounterMode.TRAINING_ROOM)
 		elif key_ev.physical_keycode == KEY_1:
 			_start_mode(EncounterMode.ELITE_ONLY)
@@ -117,13 +124,32 @@ func _on_cycle_talent() -> void:
 
 func _on_toggle_aim() -> void:
 	_player.free_mouse_aim = not _player.free_mouse_aim
+	SaveManager.set_setting("free_mouse_aim", _player.free_mouse_aim)
 	var lbl := "360° 鼠标自由瞄准" if _player.free_mouse_aim else "8向 跑轰瞄准"
 	CombatFeel.spawn_text(_player.global_position + Vector2(0.0, -64.0), "瞄准模式: %s" % lbl, Color(0.45, 0.94, 1.0), 1.15)
 
 
+func _on_toggle_shake() -> void:
+	var next_val := not SaveManager.is_screen_shake_enabled()
+	SaveManager.set_setting("screen_shake_enabled", next_val)
+	if not next_val:
+		_shake_timer = 0.0
+		_shake_intensity = 0.0
+
+
+func _on_toggle_colorblind() -> void:
+	var next_val := not SaveManager.is_colorblind_palette()
+	SaveManager.set_setting("colorblind_palette", next_val)
+
+
+func _on_toggle_sfx() -> void:
+	SaveManager.set_setting("sfx_muted", not SfxSynth.muted)
+
+
 func _on_toggle_bgm() -> void:
-	var is_muted := BgmSynth.toggle_mute()
-	CombatFeel.spawn_text(Vector2(640.0, 180.0), "BGM: %s" % ("已静音" if is_muted else "已开启"), Color(0.82, 0.88, 0.96), 1.15)
+	var next_muted := not BgmSynth.muted
+	SaveManager.set_setting("bgm_muted", next_muted)
+	CombatFeel.spawn_text(Vector2(640.0, 180.0), "BGM: %s" % ("已静音" if next_muted else "已开启"), Color(0.82, 0.88, 0.96), 1.15)
 
 
 func _return_to_lobby() -> void:
@@ -210,6 +236,9 @@ func _set_p2_platforms_enabled(enabled: bool) -> void:
 
 
 func _clear_combat_nodes() -> void:
+	if _tutorial_ctrl != null and is_instance_valid(_tutorial_ctrl):
+		_tutorial_ctrl.queue_free()
+	_tutorial_ctrl = null
 	for child in _entities_root.get_children():
 		if child != _player:
 			child.queue_free()
@@ -226,6 +255,16 @@ func _start_mode(mode: EncounterMode) -> void:
 	_player.reset_for_encounter(Vector2(240.0, FLOOR_Y - 30.0))
 
 	match mode:
+		EncounterMode.TUTORIAL:
+			BgmSynth.set_intensity(0)
+			_hud.set_mode_label("3 步新手教学关")
+			_tutorial_ctrl = TutorialController.new()
+			_tutorial_ctrl.name = "TutorialController"
+			add_child(_tutorial_ctrl)
+			_tutorial_ctrl.tutorial_completed.connect(func() -> void:
+				_hud.show_banner("新手教学全部完成!", "按 1-6 进入实战试炼，或按 Esc 返回试炼大厅")
+			)
+			_tutorial_ctrl.start(_player, _entities_root, FLOOR_Y)
 		EncounterMode.TRAINING_ROOM:
 			BgmSynth.set_intensity(0)
 			_hud.set_mode_label("训练木桩房 (三色读条练习)")
@@ -425,6 +464,8 @@ func _on_floating_text_requested(world_pos: Vector2, text: String, color: Color,
 
 
 func _on_camera_shake_requested(intensity: float, duration: float) -> void:
+	if not SaveManager.is_screen_shake_enabled():
+		return
 	_shake_intensity = maxf(_shake_intensity, intensity)
 	_shake_timer = maxf(_shake_timer, duration)
 

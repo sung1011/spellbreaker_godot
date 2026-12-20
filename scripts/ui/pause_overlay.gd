@@ -1,13 +1,15 @@
 class_name PauseOverlay
 extends CanvasLayer
-## High-contrast in-combat Pause Menu (Esc) supporting Resume, Restart,
-## Difficulty/Talent switching, and returning to the Trial Hall Lobby.
+## High-contrast in-combat Pause & Accessibility Settings Menu (Esc).
 
 signal resume_requested()
 signal restart_requested()
 signal difficulty_cycled()
 signal talent_cycled()
 signal aim_toggled()
+signal shake_toggled()
+signal colorblind_toggled()
+signal sfx_toggled()
 signal bgm_toggled()
 signal return_to_lobby_requested()
 
@@ -27,8 +29,8 @@ func _ready() -> void:
 	add_child(_canvas)
 	visible = false
 
-	for i in range(7):
-		_item_rects.append(Rect2(430.0, 212.0 + float(i) * 52.0, 420.0, 42.0))
+	for i in range(10):
+		_item_rects.append(Rect2(410.0, 146.0 + float(i) * 46.0, 460.0, 38.0))
 
 
 func open_menu() -> void:
@@ -106,9 +108,18 @@ func _activate_item(idx: int) -> void:
 			aim_toggled.emit()
 			_canvas.queue_redraw()
 		5:
-			bgm_toggled.emit()
+			shake_toggled.emit()
 			_canvas.queue_redraw()
 		6:
+			colorblind_toggled.emit()
+			_canvas.queue_redraw()
+		7:
+			sfx_toggled.emit()
+			_canvas.queue_redraw()
+		8:
+			bgm_toggled.emit()
+			_canvas.queue_redraw()
+		9:
 			close_menu()
 			return_to_lobby_requested.emit()
 
@@ -120,23 +131,27 @@ func _on_draw() -> void:
 	if font == null:
 		return
 
-	_canvas.draw_rect(Rect2(0.0, 0.0, 1280.0, 720.0), Color(0.02, 0.03, 0.06, 0.72))
-	var panel := Rect2(380.0, 118.0, 520.0, 486.0)
+	_canvas.draw_rect(Rect2(0.0, 0.0, 1280.0, 720.0), Color(0.02, 0.03, 0.06, 0.74))
+	var panel := Rect2(370.0, 68.0, 540.0, 566.0)
 	_canvas.draw_rect(panel, Color(0.06, 0.08, 0.14, 0.96))
 	_canvas.draw_rect(panel, Color(0.32, 0.86, 1.0), false, 2.5)
 
-	_canvas.draw_string(font, Vector2(panel.position.x, panel.position.y + 44.0), "试炼已暂停  //  PAUSED", HORIZONTAL_ALIGNMENT_CENTER, panel.size.x, 22, Color(1.0, 0.88, 0.32))
-	_canvas.draw_string(font, Vector2(panel.position.x, panel.position.y + 70.0), "上下键 / 鼠标选择 · Enter 确认 · Esc 继续", HORIZONTAL_ALIGNMENT_CENTER, panel.size.x, 11.5, Color(0.7, 0.78, 0.9))
+	_canvas.draw_string(font, Vector2(panel.position.x, panel.position.y + 38.0), "暂停与设置  //  PAUSED & SETTINGS", HORIZONTAL_ALIGNMENT_CENTER, panel.size.x, 20, Color(1.0, 0.88, 0.32))
+	_canvas.draw_string(font, Vector2(panel.position.x, panel.position.y + 60.0), "上下键 / 鼠标选择 · Enter 切换 · Esc 继续", HORIZONTAL_ALIGNMENT_CENTER, panel.size.x, 11.0, Color(0.7, 0.78, 0.9))
 
 	var diff := CombatStats.get_difficulty_profile()
 	var talent := CombatStats.get_talent_profile()
+	var free_aim := bool(SaveManager.get_setting("free_mouse_aim", false))
 	var labels: Array[String] = [
 		"继续战斗  (Esc)",
 		"重新开始当前试炼  (R)",
-		"切换难度：[%s]  (自动重开)" % str(diff["name"]),
-		"切换流派：[%s]" % str(talent["name"]),
-		"切换瞄准模式  (F: 8向 / 360°鼠标)",
-		"BGM 音乐：[%s]  (M)" % ("静音" if BgmSynth.muted else "开启"),
+		"难度：[%s]  (切换并重开)" % str(diff["name"]),
+		"流派：[%s]" % str(talent["name"]),
+		"瞄准模式：[%s]  (F)" % ("360° 鼠标" if free_aim else "8向 跑轰"),
+		"屏幕震动：[%s]" % ("开启" if SaveManager.is_screen_shake_enabled() else "关闭"),
+		"色盲高对比读条：[%s]" % ("开启 (蓝/橙/品红)" if SaveManager.is_colorblind_palette() else "关闭 (默认)"),
+		"音效 SFX：[%s]" % ("静音" if SfxSynth.muted else "开启"),
+		"音乐 BGM：[%s]  (M)" % ("静音" if BgmSynth.muted else "开启"),
 		"返回试炼大厅",
 	]
 
@@ -146,4 +161,4 @@ func _on_draw() -> void:
 		var border := Color(1.0, 0.86, 0.32) if sel else Color(0.28, 0.38, 0.54, 0.8)
 		_canvas.draw_rect(rect, Color(0.14, 0.2, 0.32, 0.95) if sel else Color(0.08, 0.11, 0.18, 0.9))
 		_canvas.draw_rect(rect, border, false, 2.2 if sel else 1.2)
-		_canvas.draw_string(font, rect.position + Vector2(0.0, 27.0), labels[i], HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 13.5, Color.WHITE if sel else Color(0.78, 0.84, 0.94))
+		_canvas.draw_string(font, rect.position + Vector2(0.0, 24.5), labels[i], HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 13.0, Color.WHITE if sel else Color(0.78, 0.84, 0.94))

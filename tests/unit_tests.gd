@@ -11,7 +11,7 @@ func _ready() -> void:
 
 
 func _run_all() -> void:
-	print("=== Project Spellbreaker v0.7 Headless Unit Tests ===")
+	print("=== Project Spellbreaker v0.8 Headless Unit Tests ===")
 	CombatStats.set_difficulty(DifficultyConfig.Tier.NORMAL)
 	CombatStats.set_talent(TalentBuild.Spec.TURRET)
 
@@ -26,9 +26,11 @@ func _run_all() -> void:
 	_run_test("SoakTower: Capture rewards Charge + Buff; expiry deals penalty & records failure", _test_soak_tower_mechanic)
 	_run_test("TetherLink: Pull beyond threshold snaps for Charge; expiry detonates for penalty", _test_tether_link_mechanic)
 	_run_test("SaveManager: Persistent JSON roundtrip, best grade/time, no-hit badge & difficulty isolation", _test_save_manager_persistence)
+	_run_test("Accessibility: Colorblind Okabe-Ito palette, SFX/BGM mute, screen-shake toggle & export_presets.cfg", _test_accessibility_and_release)
 	_run_test("CombatVfx & BgmSynth: Procedural particles/rings decay & 4-layer dynamic BGM", _test_vfx_and_bgm)
 	await _run_async_test("UI Smoke: MainMenu Trial Hall loads all 6 .tres EncounterConfigs & badge wall", _test_main_menu_smoke)
 	await _run_async_test("UI Smoke: PauseOverlay toggles SceneTree pause cleanly", _test_pause_overlay_smoke)
+	await _run_async_test("Integration: 3-Step Interactive Tutorial completes pass-through -> Kick Cyan -> Stun Purple", _test_tutorial_progression)
 	await _run_async_test("Integration: Training Room spawns 3 immortal tier dummies & 360 mouse aim toggles", _test_training_room_and_aim)
 	await _run_async_test("Integration: ArcaneSentinel purple cast + Player charges & last-second +35% buff", _test_v02_integration)
 	await _run_async_test("Integration: Inquisitor Vaelk 3-phase transitions, Pillar Charge Crash, Priest + Purple dual-control & Heroic scaling", _test_vaelk_and_difficulty_integration)
@@ -629,3 +631,78 @@ func _test_mythic_variants_integration() -> void:
 
 	arena.queue_free()
 	await get_tree().process_frame
+
+
+func _test_accessibility_and_release() -> void:
+	# Colorblind Okabe-Ito distinct display colors across all 3 tiers
+	var sp_int := SpellData.create(&"a", "Int", 2.0, true, 10.0, 35.0, false)
+	var sp_stun := SpellData.create(&"b", "Stun", 2.0, false, 10.0, 35.0, true)
+	var sp_red := SpellData.create(&"c", "Red", 2.0, false, 10.0, 0.0, false)
+	var c1 := sp_int.get_display_color(true)
+	var c2 := sp_stun.get_display_color(true)
+	var c3 := sp_red.get_display_color(true)
+	_assert_true(c1 != c2 and c2 != c3 and c1 != c3, "Colorblind Okabe-Ito palette must assign 3 distinct tier colors")
+
+	# Verify SFX mute & screen shake settings toggle cleanly via SaveManager
+	var orig_path := SaveManager.save_path
+	SaveManager.save_path = "user://test_settings_v08.json"
+	SaveManager.set_setting("sfx_muted", true, true)
+	SaveManager.set_setting("screen_shake_enabled", false, true)
+	SaveManager.set_setting("colorblind_palette", true, true)
+	_assert_true(SfxSynth.muted, "Setting sfx_muted=true must mute SfxSynth")
+	_assert_true(not SaveManager.is_screen_shake_enabled(), "Screen shake setting must disable shake")
+	_assert_true(SaveManager.is_colorblind_palette(), "Colorblind palette setting must activate")
+
+	# Verify export_presets.cfg exists and defines Web/Windows/Linux presets
+	_assert_true(FileAccess.file_exists("res://export_presets.cfg"), "export_presets.cfg must exist for multi-platform release")
+	var cfg_text := FileAccess.get_file_as_string("res://export_presets.cfg")
+	_assert_true(cfg_text.contains("Web (HTML5)") and cfg_text.contains("Windows Desktop") and cfg_text.contains("Linux"), "export_presets.cfg must define Web, Windows & Linux presets")
+
+	# Restore clean defaults
+	SaveManager.set_setting("sfx_muted", false, false)
+	SaveManager.set_setting("screen_shake_enabled", true, false)
+	SaveManager.set_setting("colorblind_palette", false, false)
+	SaveManager.save_path = orig_path
+
+
+func _test_tutorial_progression() -> void:
+	var orig_path := SaveManager.save_path
+	SaveManager.save_path = "user://test_tutorial_v08.json"
+	SaveManager.set_setting("tutorial_completed", false, true)
+
+	var arena_scene := load("res://scenes/main/arena.tscn") as PackedScene
+	var arena := arena_scene.instantiate() as ArenaController
+	add_child(arena)
+	await get_tree().process_frame
+
+	arena._start_mode(ArenaController.EncounterMode.TUTORIAL)
+	await get_tree().process_frame
+
+	var player := arena.get_node("Entities/Player") as PlayerController
+	var tut := arena._tutorial_ctrl
+	_assert_true(tut != null and tut.current_step == TutorialController.Step.PASS_THROUGH, "Tutorial starts on Step 1 (PASS_THROUGH)")
+
+	# Step 1: Move player past the Red dummy to goal_x without taking contact damage
+	var hp_before := player.health.current_hp
+	player.global_position.x = 830.0
+	tut._physics_process(0.016)
+	_assert_true(player.health.current_hp == hp_before, "Passing through tutorial dummy deals ZERO contact damage")
+	_assert_true(tut.current_step == TutorialController.Step.KICK_CYAN, "Reaching goal zone advances Tutorial to Step 2 (KICK_CYAN)")
+
+	# Step 2: Kick Cyan-Gold dummy
+	tut.active_dummy.cast_bar.start_cast(tut.active_dummy._practice_spell)
+	tut.active_dummy.hurtbox.receive_hit(CombatAttack.make(18.0, player, 12.0, true, 0.0))
+	_assert_true(tut.current_step == TutorialController.Step.STUN_PURPLE, "Kicking Cyan dummy advances Tutorial to Step 3 (STUN_PURPLE)")
+
+	# Step 3: Normal Kick must NOT advance Purple step; Stun Shockwave MUST complete tutorial!
+	tut.active_dummy.cast_bar.start_cast(tut.active_dummy._practice_spell)
+	tut.active_dummy.hurtbox.receive_hit(CombatAttack.make(18.0, player, 12.0, true, 0.0))
+	_assert_true(tut.current_step == TutorialController.Step.STUN_PURPLE, "Normal Kick cannot complete Purple tutorial step")
+	tut.active_dummy.hurtbox.receive_hit(CombatAttack.make(40.0, player, 45.0, true, 1.8))
+	_assert_true(tut.current_step == TutorialController.Step.COMPLETED, "Stun Shockwave completes Tutorial!")
+	_assert_true(SaveManager.is_tutorial_completed(), "Completing tutorial persists tutorial_completed=true in SaveManager")
+
+	arena.queue_free()
+	await get_tree().process_frame
+	SaveManager.save_path = orig_path
+	SaveManager.load_records(orig_path)

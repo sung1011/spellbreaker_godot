@@ -184,20 +184,22 @@ func _draw_boss_master_cast_bar(font: Font, x: float, y: float, w: float) -> voi
 	var rem := cb.get_remaining_time()
 	var in_last_sec := cb.is_in_last_second_window()
 
-	var fill_col := sp.bar_color
-	var badge_bg := Color(0.98, 0.78, 0.18)
+	var cb_mode := SaveManager.is_colorblind_palette()
+	var base_col := sp.get_display_color(cb_mode)
+	var fill_col := base_col
+	var badge_bg := base_col if cb_mode else Color(0.98, 0.78, 0.18)
 	var badge_txt := "!"
 	if sp.requires_stun_to_interrupt:
-		fill_col = Color(0.95, 0.76, 1.0) if in_last_sec else Color(0.76, 0.36, 1.0)
-		badge_bg = Color(0.76, 0.36, 1.0)
+		fill_col = Color(1.0, 0.92, 0.72) if in_last_sec else (base_col if cb_mode else Color(0.76, 0.36, 1.0))
+		badge_bg = base_col if cb_mode else Color(0.76, 0.36, 1.0)
 		badge_txt = "S"
 	elif sp.interruptible:
-		fill_col = Color(1.0, 0.96, 0.52) if in_last_sec else Color(0.22, 0.88, 1.0)
-		badge_bg = Color(0.98, 0.82, 0.22)
+		fill_col = Color(1.0, 0.96, 0.52) if in_last_sec else (base_col if cb_mode else Color(0.22, 0.88, 1.0))
+		badge_bg = base_col if cb_mode else Color(0.98, 0.82, 0.22)
 		badge_txt = "!"
 	else:
-		fill_col = Color(0.96, 0.24, 0.36)
-		badge_bg = Color(0.88, 0.18, 0.30)
+		fill_col = base_col if cb_mode else Color(0.96, 0.24, 0.36)
+		badge_bg = base_col if cb_mode else Color(0.88, 0.18, 0.30)
 		badge_txt = "X"
 
 	_canvas.draw_rect(rect.grow(2.0), Color(0.05, 0.07, 0.12, 0.94))
