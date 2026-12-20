@@ -117,10 +117,18 @@ func _draw_player_panel(font: Font) -> void:
 		var sub_col := col if ready else Color(1.0, 0.72, 0.35)
 		_canvas.draw_string(font, box.position + Vector2(0.0, 34.0), sub_txt, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 11, sub_col)
 
+	# Active Talent Build badge beneath skill boxes
+	var talent := CombatStats.get_talent_profile()
+	var t_col: Color = talent["color"]
+	var t_rect := Rect2(base + Vector2(0.0, 78.0), Vector2(236.0, 22.0))
+	_canvas.draw_rect(t_rect, Color(0.06, 0.08, 0.14, 0.85))
+	_canvas.draw_rect(t_rect, Color(t_col.r, t_col.g, t_col.b, 0.85), false, 1.2)
+	_canvas.draw_string(font, t_rect.position + Vector2(6.0, 15.0), "[B] %s: %s" % [talent["short"], talent["summary"]], HORIZONTAL_ALIGNMENT_LEFT, 226.0, 10.0, t_col)
+
 	# Interrupt Damage Buff Bar
 	var buff_rem: float = cds["buff_rem"]
 	if buff_rem > 0.0:
-		var b_rect := Rect2(base + Vector2(0.0, 80.0), Vector2(236.0, 16.0))
+		var b_rect := Rect2(base + Vector2(0.0, 105.0), Vector2(236.0, 16.0))
 		var bonus_pct := int(roundf((cds["buff_mult"] - 1.0) * 100.0))
 		_canvas.draw_rect(b_rect, Color(0.1, 0.09, 0.04, 0.9))
 		_canvas.draw_rect(Rect2(b_rect.position, Vector2(b_rect.size.x * (buff_rem / cds["buff_max"]), b_rect.size.y)), Color(1.0, 0.82, 0.22))
@@ -139,7 +147,7 @@ func _draw_boss_panel(font: Font) -> void:
 	_canvas.draw_string(font, Vector2(start_x, 22.0), _boss.display_name, HORIZONTAL_ALIGNMENT_CENTER, bar_w, 15, Color(0.95, 0.92, 1.0))
 	_canvas.draw_rect(hp_rect.grow(2.0), Color(0.06, 0.07, 0.12, 0.92))
 	_canvas.draw_rect(Rect2(hp_rect.position, Vector2(hp_rect.size.x * _boss.health.get_ratio(), hp_rect.size.y)), Color(0.86, 0.2, 0.38))
-	# Phase threshold markers (65% & 30% for 3-phase Vaelk; 50% for 2-phase VoidWeaver)
+	# Phase threshold markers (65% & 30% for 3-phase Vaelk; 50% for 2-phase bosses)
 	if _boss is InquisitorVaelkBoss:
 		for frac: float in [0.65, 0.30]:
 			var mx: float = start_x + bar_w * frac
@@ -162,32 +170,32 @@ func _draw_boss_panel(font: Font) -> void:
 
 func _draw_mode_panel(font: Font) -> void:
 	var diff := CombatStats.get_difficulty_profile()
-	var panel := Rect2(920.0, 18.0, 340.0, 62.0)
+	var panel := Rect2(910.0, 18.0, 350.0, 62.0)
 	_canvas.draw_rect(panel, Color(0.06, 0.08, 0.14, 0.84))
 	_canvas.draw_rect(panel, diff["color"], false, 1.5)
 	_canvas.draw_string(font, panel.position + Vector2(10.0, 18.0), "[%s] %s" % [diff["name"], _mode_label], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, diff["color"])
-	_canvas.draw_string(font, panel.position + Vector2(10.0, 36.0), "[1]精英 [2]艾尔德 [3]瓦尔克 [4]连战 [Tab]难度", HORIZONTAL_ALIGNMENT_LEFT, -1, 10.5, Color(0.82, 0.88, 0.96))
-	_canvas.draw_string(font, panel.position + Vector2(10.0, 53.0), "无接触掉血 | 青金=踢断 | 紫=击晕 | 红=走位", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.86, 0.35))
+	_canvas.draw_string(font, panel.position + Vector2(10.0, 36.0), "[1]精英 [2]艾尔德 [3]瓦尔克 [4]拉格 [5]全连战", HORIZONTAL_ALIGNMENT_LEFT, -1, 10.5, Color(0.82, 0.88, 0.96))
+	_canvas.draw_string(font, panel.position + Vector2(10.0, 53.0), "[Tab]切难度 | [B]切流派 | 青金踢 紫晕 红躲", HORIZONTAL_ALIGNMENT_LEFT, -1, 10.5, Color(1.0, 0.86, 0.35))
 
 	# Live MMO CombatStats telemetry strip
 	var stats := CombatStats.get_summary()
-	var stat_panel := Rect2(920.0, 86.0, 340.0, 44.0)
+	var stat_panel := Rect2(910.0, 86.0, 350.0, 44.0)
 	_canvas.draw_rect(stat_panel, Color(0.06, 0.08, 0.14, 0.78))
 	_canvas.draw_rect(stat_panel, Color(0.24, 0.34, 0.52, 0.65), false, 1.0)
 	_canvas.draw_string(font, stat_panel.position + Vector2(10.0, 17.0), "DPS: %.1f  用时: %.1fs  受击: %d  失误: %d" % [stats["dps"], stats["elapsed_time"], stats["times_damaged"], stats["mechanic_failures"]], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.35, 0.9, 1.0))
-	_canvas.draw_string(font, stat_panel.position + Vector2(10.0, 35.0), "打断: %d (%.0f%%) 压哨:%d 踩圈:%d 撞柱:%d" % [stats["interrupts_succeeded"], stats["interrupt_rate"] * 100.0, stats["last_second_interrupts"], stats["soaks_completed"], stats["pillar_crashes"]], HORIZONTAL_ALIGNMENT_LEFT, -1, 10.5, Color(1.0, 0.85, 0.35))
+	_canvas.draw_string(font, stat_panel.position + Vector2(10.0, 35.0), "打断:%d(%.0f%%) 压哨:%d 踩圈:%d 撞柱:%d 拉线:%d" % [stats["interrupts_succeeded"], stats["interrupt_rate"] * 100.0, stats["last_second_interrupts"], stats["soaks_completed"], stats["pillar_crashes"], stats["tethers_broken"]], HORIZONTAL_ALIGNMENT_LEFT, -1, 10.0, Color(1.0, 0.85, 0.35))
 
 
 func _draw_controls_footer(font: Font) -> void:
-	var strip := Rect2(110.0, 686.0, 1060.0, 24.0)
+	var strip := Rect2(85.0, 686.0, 1110.0, 24.0)
 	_canvas.draw_rect(strip, Color(0.05, 0.07, 0.12, 0.78))
 	_canvas.draw_string(
 		font,
 		strip.position + Vector2(0.0, 16.0),
-		"A/D 移动 | Space 二段跳/S+Space下穿 | J/左键 8向射击 | Shift/K 2层冲锋 | L/右键 踢青金条 | Q/U 击晕破紫条 | Tab 切难度",
+		"A/D 移动 | Space 二段跳/S+Space下穿 | J/左键 射击 | Shift/K 充能冲锋 | L/右键 踢青金 | Q/U 击晕破紫 | Tab 难度 | B 流派",
 		HORIZONTAL_ALIGNMENT_CENTER,
 		strip.size.x,
-		11,
+		10.5,
 		Color(0.78, 0.84, 0.94)
 	)
 
@@ -195,21 +203,21 @@ func _draw_controls_footer(font: Font) -> void:
 func _draw_center_banner(font: Font) -> void:
 	if _banner_title.is_empty():
 		return
-	var box := Rect2(300.0, 234.0, 680.0, 164.0)
+	var box := Rect2(280.0, 234.0, 720.0, 164.0)
 	_canvas.draw_rect(box, Color(0.05, 0.07, 0.13, 0.94))
 	_canvas.draw_rect(box, Color(0.35, 0.88, 1.0), false, 2.5)
 	_canvas.draw_string(font, box.position + Vector2(0.0, 48.0), _banner_title, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 26, Color(1.0, 0.9, 0.38))
-	_canvas.draw_string(font, box.position + Vector2(0.0, 84.0), _banner_sub, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 14, Color.WHITE)
+	_canvas.draw_string(font, box.position + Vector2(0.0, 84.0), _banner_sub, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 13.5, Color.WHITE)
 	var stats := CombatStats.get_summary()
-	var summary_line := "[%s] 评级 [%s] | 用时 %.1fs | DPS %.1f | 打断 %.0f%%(压哨%d) | 踩圈%d 撞柱%d | 受击%d" % [
+	var summary_line := "[%s|%s] 评级[%s] | %.1fs | DPS %.1f | 打断%.0f%%(压哨%d) | 机制:%d | 受击%d" % [
 		stats["difficulty_name"],
+		stats["talent_name"],
 		stats["grade"],
 		stats["elapsed_time"],
 		stats["dps"],
 		stats["interrupt_rate"] * 100.0,
 		stats["last_second_interrupts"],
-		stats["soaks_completed"],
-		stats["pillar_crashes"],
+		stats["soaks_completed"] + stats["pillar_crashes"] + stats["tethers_broken"],
 		stats["times_damaged"],
 	]
 	_canvas.draw_string(font, box.position + Vector2(0.0, 124.0), summary_line, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 11.5, Color(0.45, 0.94, 1.0))

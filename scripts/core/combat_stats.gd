@@ -2,6 +2,7 @@ extends Node
 ## MMO-style live combat telemetry, difficulty state, and post-encounter scorecard.
 
 var difficulty_tier: int = DifficultyConfig.Tier.NORMAL
+var talent_spec: int = TalentBuild.Spec.BREAKER
 
 var encounter_active: bool = false
 var elapsed_time: float = 0.0
@@ -13,6 +14,7 @@ var stuns_landed: int = 0
 var times_damaged: int = 0
 var soaks_completed: int = 0
 var pillar_crashes: int = 0
+var tethers_broken: int = 0
 var mechanic_failures: int = 0
 
 
@@ -44,6 +46,19 @@ func get_difficulty_profile() -> Dictionary:
 	return DifficultyConfig.get_profile(difficulty_tier)
 
 
+func set_talent(spec: int) -> void:
+	talent_spec = clampi(spec, TalentBuild.Spec.BREAKER, TalentBuild.Spec.FROST)
+
+
+func cycle_talent() -> int:
+	talent_spec = TalentBuild.next_spec(talent_spec)
+	return talent_spec
+
+
+func get_talent_profile() -> Dictionary:
+	return TalentBuild.get_profile(talent_spec)
+
+
 func reset(start_immediately: bool = true) -> void:
 	encounter_active = start_immediately
 	elapsed_time = 0.0
@@ -55,6 +70,7 @@ func reset(start_immediately: bool = true) -> void:
 	times_damaged = 0
 	soaks_completed = 0
 	pillar_crashes = 0
+	tethers_broken = 0
 	mechanic_failures = 0
 
 
@@ -68,6 +84,10 @@ func record_soak_completed() -> void:
 
 func record_pillar_crash() -> void:
 	pillar_crashes += 1
+
+
+func record_tether_broken() -> void:
+	tethers_broken += 1
 
 
 func record_mechanic_failure() -> void:
@@ -118,7 +138,7 @@ func get_grade() -> String:
 		score += 2
 	elif times_damaged <= 2 and mechanic_failures == 0:
 		score += 1
-	if last_second_interrupts >= 1 or pillar_crashes >= 1 or soaks_completed >= 1:
+	if last_second_interrupts >= 1 or pillar_crashes >= 1 or soaks_completed >= 1 or tethers_broken >= 1:
 		score += 1
 
 	if score >= 4:
@@ -132,9 +152,12 @@ func get_grade() -> String:
 
 func get_summary() -> Dictionary:
 	var diff := get_difficulty_profile()
+	var talent := get_talent_profile()
 	return {
 		"difficulty_tier": difficulty_tier,
 		"difficulty_name": diff["name"],
+		"talent_spec": talent_spec,
+		"talent_name": talent["name"],
 		"elapsed_time": elapsed_time,
 		"total_damage": total_player_damage,
 		"dps": get_dps(),
@@ -146,6 +169,7 @@ func get_summary() -> Dictionary:
 		"times_damaged": times_damaged,
 		"soaks_completed": soaks_completed,
 		"pillar_crashes": pillar_crashes,
+		"tethers_broken": tethers_broken,
 		"mechanic_failures": mechanic_failures,
 		"grade": get_grade(),
 	}

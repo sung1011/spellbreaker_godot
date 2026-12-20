@@ -1,5 +1,5 @@
 extends Node
-## Comprehensive Headless Unit & Integration Test Suite for Project Spellbreaker v0.3.
+## Comprehensive Headless Unit & Integration Test Suite for Project Spellbreaker v0.4.
 ## Run: godot --headless --path . res://tests/unit_tests.tscn
 
 var _passed: int = 0
@@ -11,8 +11,9 @@ func _ready() -> void:
 
 
 func _run_all() -> void:
-	print("=== Project Spellbreaker v0.3 Headless Unit Tests ===")
+	print("=== Project Spellbreaker v0.4 Headless Unit Tests ===")
 	CombatStats.set_difficulty(DifficultyConfig.Tier.NORMAL)
+	CombatStats.set_talent(TalentBuild.Spec.TURRET)
 
 	_run_test("CastBar: 3-tier interrupt rules (Cyan-Gold / Purple requires stun / Red uninterruptible)", _test_three_tier_casts)
 	_run_test("CastBar: Last-second interrupt window (<= 0.35s)", _test_last_second_window)
@@ -21,11 +22,15 @@ func _run_all() -> void:
 	_run_test("StatusEffect: Stun Diminishing Returns (100% -> 50% -> Immune -> Reset)", _test_stun_dr_reset)
 	_run_test("CombatStats: Live DPS, interrupt accuracy, last-second tracking & S-grade", _test_combat_stats)
 	_run_test("DifficultyConfig: Normal / Heroic / Mythic multipliers & cycle", _test_difficulty_profiles)
+	_run_test("TalentBuild: Breaker (3 charges), Turret (fast fire/move cast), Frost (wide heavy stun)", _test_talent_builds)
 	_run_test("SoakTower: Capture rewards Charge + Buff; expiry deals penalty & records failure", _test_soak_tower_mechanic)
-	await _run_async_test("Integration: ArcaneSentinel purple cast + Player 2-charge & last-second +35% buff", _test_v02_integration)
+	_run_test("TetherLink: Pull beyond threshold snaps for Charge; expiry detonates for penalty", _test_tether_link_mechanic)
+	await _run_async_test("Integration: ArcaneSentinel purple cast + Player charges & last-second +35% buff", _test_v02_integration)
 	await _run_async_test("Integration: Inquisitor Vaelk 3-phase transitions, Pillar Charge Crash, Priest + Purple dual-control & Heroic scaling", _test_vaelk_and_difficulty_integration)
+	await _run_async_test("Integration: Flamecaller Ragg P2, EmberImp purple extinguish, Tether snap & Breaker Chain Lightning", _test_ragg_and_breaker_integration)
 
 	CombatStats.set_difficulty(DifficultyConfig.Tier.NORMAL)
+	CombatStats.set_talent(TalentBuild.Spec.BREAKER)
 	Engine.time_scale = 1.0
 	print("=== Unit Tests Summary: %d passed, %d failed ===" % [_passed, _failed])
 	get_tree().quit(0 if _failed == 0 else 1)
@@ -184,14 +189,25 @@ func _test_difficulty_profiles() -> void:
 	_assert_true(DifficultyConfig.next_tier(DifficultyConfig.Tier.MYTHIC) == DifficultyConfig.Tier.NORMAL, "Tier wraps Mythic -> Normal")
 
 
+func _test_talent_builds() -> void:
+	var b := TalentBuild.get_profile(TalentBuild.Spec.BREAKER)
+	var t := TalentBuild.get_profile(TalentBuild.Spec.TURRET)
+	var f := TalentBuild.get_profile(TalentBuild.Spec.FROST)
+	_assert_true(int(b["max_charges"]) == 3 and bool(b["interrupt_lightning"]), "Breaker grants 3 charges + chain lightning")
+	_assert_approx(float(t["bullet_dmg_mult"]), 1.20, 0.01, "Turret boosts bullet damage by +20%")
+	_assert_true(float(t["cast_move_scale"]) >= 0.85, "Turret allows 85% move speed while casting")
+	_assert_true(float(f["shockwave_radius"]) >= 270.0 and float(f["shockwave_stagger"]) >= 68.0, "Frost expands shockwave radius and stagger")
+	_assert_true(TalentBuild.next_spec(TalentBuild.Spec.FROST) == TalentBuild.Spec.BREAKER, "Talent cycle wraps Frost -> Breaker")
+
+
 func _test_soak_tower_mechanic() -> void:
 	CombatStats.reset(false)
+	CombatStats.set_talent(TalentBuild.Spec.TURRET)
 	var player := PlayerController.new()
 	add_child(player)
 	player.charge_ability.consume()
 	_assert_true(player.charge_ability.current_charges == 1, "Player starts with 1 charge before soak")
 
-	# 1. Successful soak
 	var tower_ok := SoakTower.new()
 	tower_ok.setup(Vector2(400.0, 638.0), 4.0, 20.0)
 	var was_soaked := [false]
@@ -201,7 +217,6 @@ func _test_soak_tower_mechanic() -> void:
 	_assert_true(player.charge_ability.current_charges == 2, "Soak must reward +1 Charge")
 	_assert_true(CombatStats.soaks_completed == 1, "CombatStats must count completed soak")
 
-	# 2. Unsoaked expiry triggers penalty & failure counter
 	var hp_before := player.health.current_hp
 	var tower_fail := SoakTower.new()
 	tower_fail.setup(Vector2(600.0, 638.0), 2.0, 22.0)
@@ -215,8 +230,40 @@ func _test_soak_tower_mechanic() -> void:
 	player.free()
 
 
+func _test_tether_link_mechanic() -> void:
+	CombatStats.reset(false)
+	CombatStats.set_talent(TalentBuild.Spec.TURRET)
+	var player := PlayerController.new()
+	add_child(player)
+	player.charge_ability.consume()
+
+	# 1. Pull beyond 430px snaps tether -> +1 Charge & CombatStats.tethers_broken++
+	var t_ok := TetherLink.new()
+	t_ok.setup(null, player, 3.8, 430.0, 24.0)
+	var snapped := [false]
+	t_ok.tether_broken.connect(func(_t: TetherLink, _p: Node2D) -> void: snapped[0] = true)
+	t_ok.tick(0.1, 450.0, player)
+	_assert_true(snapped[0], "Distance >= break_distance must snap TetherLink")
+	_assert_true(player.charge_ability.current_charges == 2, "Snapping tether restores +1 Charge")
+	_assert_true(CombatStats.tethers_broken == 1, "CombatStats records broken tether")
+
+	# 2. Staying too close until expiry detonates tether -> damages player & records failure
+	var hp_before := player.health.current_hp
+	var t_fail := TetherLink.new()
+	t_fail.setup(null, player, 2.0, 430.0, 24.0)
+	var boom := [false]
+	t_fail.tether_detonated.connect(func(_t: TetherLink) -> void: boom[0] = true)
+	t_fail.tick(2.1, 180.0, player)
+	_assert_true(boom[0], "Expired tether must detonate")
+	_assert_true(player.health.current_hp < hp_before, "Detonated tether must damage player")
+	_assert_true(CombatStats.mechanic_failures == 1, "Detonated tether records mechanic failure")
+
+	player.free()
+
+
 func _test_v02_integration() -> void:
 	CombatStats.set_difficulty(DifficultyConfig.Tier.NORMAL)
+	CombatStats.set_talent(TalentBuild.Spec.TURRET)
 	var arena_scene := load("res://scenes/main/arena.tscn") as PackedScene
 	var arena := arena_scene.instantiate() as ArenaController
 	add_child(arena)
@@ -226,7 +273,7 @@ func _test_v02_integration() -> void:
 	var enemies := get_tree().get_nodes_in_group("enemies")
 	var elite := enemies[0] as ArcaneSentinel
 
-	_assert_true(player.charge_ability != null and player.charge_ability.max_charges == 2, "Player has 2-charge ChargeAbilityComponent")
+	_assert_true(player.charge_ability != null and player.charge_ability.max_charges == 2, "Turret spec has 2 charges")
 	player.charge_ability.consume()
 	player.charge_ability.consume()
 	_assert_true(player.charge_ability.current_charges == 0, "Player can spend both charges")
@@ -249,8 +296,8 @@ func _test_v02_integration() -> void:
 
 
 func _test_vaelk_and_difficulty_integration() -> void:
-	# Switch to Heroic difficulty before spawning Vaelk
 	CombatStats.set_difficulty(DifficultyConfig.Tier.HEROIC)
+	CombatStats.set_talent(TalentBuild.Spec.TURRET)
 	var arena_scene := load("res://scenes/main/arena.tscn") as PackedScene
 	var arena := arena_scene.instantiate() as ArenaController
 	add_child(arena)
@@ -269,12 +316,10 @@ func _test_vaelk_and_difficulty_integration() -> void:
 		arena.queue_free()
 		return
 
-	# Verify Heroic HP & cast speed scaling applied
 	_assert_approx(vaelk.health.max_hp, 760.0 * 1.30, 0.5, "Heroic Vaelk HP scales 1.30x")
 	_assert_approx(vaelk.cast_bar.speed_scale, 1.18, 0.01, "Heroic Vaelk cast speed scales 1.18x")
 	_assert_true(arena._pillars_active and arena._pillars.size() == 2 and arena._pillars[0].is_intact, "Vaelk arena activates 2 intact Sanctum Pillars")
 
-	# Verify Pillar Charge Crash -> self-stun stagger break + 1.5x vulnerability
 	vaelk._charge_dir = -1.0
 	vaelk._start_charge_dash()
 	vaelk.global_position = Vector2(arena._pillars[0].global_position.x + 12.0, ArenaController.FLOOR_Y - 40.0)
@@ -284,7 +329,6 @@ func _test_vaelk_and_difficulty_integration() -> void:
 	_assert_true(vaelk.stagger.is_staggered and is_equal_approx(vaelk.health.incoming_damage_multiplier, 1.5), "Pillar crash triggers 1.5x staggered vulnerability")
 	_assert_true(CombatStats.pillar_crashes == 1, "CombatStats records pillar crash")
 
-	# Recover stagger and test Phase 2 (<= 65% HP) + Purple Zealot Chant vs Kick/Stun
 	vaelk.stagger.reset_full()
 	vaelk.health.incoming_damage_multiplier = 1.0
 	vaelk.health.apply_damage(vaelk.health.max_hp * 0.40)
@@ -296,10 +340,57 @@ func _test_vaelk_and_difficulty_integration() -> void:
 	vaelk.hurtbox.receive_hit(CombatAttack.make(30.0, player, 45.0, true, 1.8))
 	_assert_true(not vaelk.cast_bar.is_casting, "Vaelk purple Zealot Chant breaks on Stun Shockwave")
 
-	# Test Phase 3 (<= 30% HP) cast haste (+20% on top of Heroic 1.18x)
 	vaelk.health.apply_damage(vaelk.health.max_hp * 0.40)
 	_assert_true(vaelk.phase == 3, "Vaelk transitions to Phase 3 at <= 30% HP")
 	_assert_approx(vaelk.cast_bar.speed_scale, 1.18 * 1.20, 0.02, "Phase 3 stacks +20% cast haste on Heroic multiplier")
+
+	arena.queue_free()
+	await get_tree().process_frame
+
+
+func _test_ragg_and_breaker_integration() -> void:
+	CombatStats.set_difficulty(DifficultyConfig.Tier.NORMAL)
+	CombatStats.set_talent(TalentBuild.Spec.BREAKER)
+	var arena_scene := load("res://scenes/main/arena.tscn") as PackedScene
+	var arena := arena_scene.instantiate() as ArenaController
+	add_child(arena)
+	await get_tree().process_frame
+
+	arena._start_mode(ArenaController.EncounterMode.RAGG_ONLY)
+	await get_tree().process_frame
+
+	var player := arena.get_node("Entities/Player") as PlayerController
+	_assert_true(player.charge_ability.max_charges == 3, "Breaker spec equips 3 Phase Charges")
+
+	var ragg: FlamecallerRaggBoss = null
+	for n in get_tree().get_nodes_in_group("enemies"):
+		if n is FlamecallerRaggBoss:
+			ragg = n as FlamecallerRaggBoss
+	_assert_true(ragg != null, "RAGG_ONLY mode spawns FlamecallerRaggBoss")
+	if ragg == null:
+		arena.queue_free()
+		return
+
+	# Interrupting Ragg's Cyan-Gold Flame Nova with Breaker spec triggers Chain Lightning bonus damage!
+	var hp_before := ragg.health.current_hp
+	ragg.cast_bar.start_cast(ragg._spell_flame_nova)
+	ragg.hurtbox.receive_hit(CombatAttack.make(18.0, player, 12.0, true, 0.0))
+	_assert_true(not ragg.cast_bar.is_casting, "Kick must interrupt Ragg Flame Nova")
+	_assert_true((hp_before - ragg.health.current_hp) >= 45.0, "Breaker Chain Lightning must deal bonus damage (18 kick + >=30 zap)")
+
+	# Transition Ragg to Phase 2 at <= 50% HP
+	ragg.health.apply_damage(ragg.health.max_hp * 0.55)
+	_assert_true(ragg.phase == 2 and arena._p2_platforms_active, "Ragg enters Phase 2 at <= 50% HP and raises platforms")
+
+	# Spawn EmberImp and verify Purple detonation resists Kick and breaks on Stun -> transfers 20 stagger to Ragg
+	var ragg_stagger_before := ragg.stagger.current_stagger
+	ragg._spawn_ember_imp()
+	var imp: EmberImp = ragg._active_imps[0]
+	imp.cast_bar.start_cast(imp._spell_self_destruct)
+	imp.hurtbox.receive_hit(CombatAttack.make(10.0, player, 10.0, true, 0.0))
+	_assert_true(imp.cast_bar.is_casting, "EmberImp purple detonation resists Kick")
+	imp.hurtbox.receive_hit(CombatAttack.make(20.0, player, 45.0, true, 1.8))
+	_assert_true(ragg.stagger.current_stagger <= ragg_stagger_before - 20.0 or ragg.stagger.is_staggered, "Extinguishing EmberImp transfers 20 stagger to Ragg")
 
 	arena.queue_free()
 	await get_tree().process_frame

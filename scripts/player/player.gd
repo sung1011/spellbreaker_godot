@@ -67,6 +67,17 @@ var _hurt_iframe_timer: float = 0.0
 var _muzzle_flash_timer: float = 0.0
 var _spell_data: SpellData
 
+var _active_kick_cd_max: float = KICK_COOLDOWN
+var _active_shoot_interval: float = SHOOT_INTERVAL
+var _active_bullet_dmg_mult: float = 1.0
+var _active_cast_move_scale: float = SPELL_MOVE_SCALE
+var _active_spell_cd_max: float = SPELL_COOLDOWN
+var _active_shockwave_radius: float = 210.0
+var _active_shockwave_stagger: float = 45.0
+var _active_stun_duration: float = 1.8
+var _interrupt_lightning_enabled: bool = false
+var _lightning_arcs: Array[Dictionary] = []
+
 
 func _ready() -> void:
 	add_to_group("player")
@@ -133,9 +144,25 @@ func _ready() -> void:
 	_spell_data = SpellData.create(&"arcane_shockwave", "奥术震荡波", SPELL_CAST_TIME, false, 48.0, 45.0, false)
 	_spell_data.bar_color = Color(0.68, 0.42, 1.0)
 
+	apply_talent_profile(CombatStats.get_talent_profile())
+
 	GameEvents.player_interrupt_succeeded.connect(_on_interrupt_succeeded)
 	GameEvents.player_last_second_interrupt.connect(_on_last_second_interrupt)
 	GameEvents.player_damaged.emit(health.current_hp, health.max_hp)
+
+
+func apply_talent_profile(profile: Dictionary) -> void:
+	_active_kick_cd_max = float(profile.get("kick_cd", KICK_COOLDOWN))
+	_active_shoot_interval = SHOOT_INTERVAL * float(profile.get("shoot_interval_mult", 1.0))
+	_active_bullet_dmg_mult = float(profile.get("bullet_dmg_mult", 1.0))
+	_active_cast_move_scale = float(profile.get("cast_move_scale", SPELL_MOVE_SCALE))
+	_active_spell_cd_max = float(profile.get("spell_cd", SPELL_COOLDOWN))
+	_active_shockwave_radius = float(profile.get("shockwave_radius", 210.0))
+	_active_shockwave_stagger = float(profile.get("shockwave_stagger", 45.0))
+	_active_stun_duration = float(profile.get("stun_duration", 1.8))
+	_interrupt_lightning_enabled = bool(profile.get("interrupt_lightning", false))
+	if charge_ability != null:
+		charge_ability.configure(&"charge", int(profile.get("max_charges", 2)), CHARGE_COOLDOWN)
 
 
 func reset_for_encounter(spawn_pos: Vector2) -> void:
@@ -143,7 +170,7 @@ func reset_for_encounter(spawn_pos: Vector2) -> void:
 	velocity = Vector2.ZERO
 	facing = 1
 	aim_dir = Vector2.RIGHT
-	charge_ability.reset_full()
+	apply_talent_profile(CombatStats.get_talent_profile())
 	_charge_timer = 0.0
 	_kick_cd = 0.0
 	_kick_visual_timer = 0.0
@@ -151,6 +178,7 @@ func reset_for_encounter(spawn_pos: Vector2) -> void:
 	_spell_cd = 0.0
 	_hurt_iframe_timer = 0.0
 	_jumps_left = 2
+	_lightning_arcs.clear()
 	cast_bar.force_cancel()
 	kick_hitbox.disarm()
 	status.reset_all()
@@ -166,9 +194,9 @@ func get_cooldown_state() -> Dictionary:
 		"charge_cur": charge_ability.current_charges,
 		"charge_cap": charge_ability.max_charges,
 		"kick_cd": _kick_cd,
-		"kick_max": KICK_COOLDOWN,
+		"kick_max": _active_kick_cd_max,
 		"spell_cd": _spell_cd,
-		"spell_max": SPELL_COOLDOWN,
+		"spell_max": _active_spell_cd_max,
 		"buff_rem": status.damage_buff_remaining,
 		"buff_max": maxf(0.01, status.damage_buff_total),
 		"buff_mult": status.damage_buff_multiplier,
@@ -222,6 +250,11 @@ func _tick_timers(delta: float) -> void:
 		if _afterimages[i]["alpha"] <= 0.0:
 			_afterimages.remove_at(i)
 
+	for i in range(_lightning_arcs.size() - 1, -1, -1):
+		_lightning_arcs[i]["timer"] -= delta
+		if _lightning_arcs[i]["timer"] <= 0.0:
+			_lightning_arcs.remove_at(i)
+
 
 func _handle_aim_and_movement(delta: float) -> void:
 	var input_x := Input.get_axis("move_left", "move_right")
@@ -257,7 +290,7 @@ func _handle_aim_and_movement(delta: float) -> void:
 		velocity = Vector2(_charge_dir * CHARGE_SPEED, 0.0)
 		return
 
-	var move_scale := SPELL_MOVE_SCALE if cast_bar.is_casting else 1.0
+	var move_scale := _active_cast_move_scale if cast_bar.is_casting else 1.0
 	var target_vx := input_x * MOVE_SPEED * move_scale
 	var accel := GROUND_ACCEL if is_on_floor() else AIR_ACCEL
 	velocity.x = move_toward(velocity.x, target_vx, accel * delta)
@@ -281,7 +314,7 @@ func _handle_aim_and_movement(delta: float) -> void:
 
 
 func _handle_actions() -> void:
-	# 1. Charge (2 charges; can cancel own cast to dodge emergency mechanics)
+	# 1. Charge (multi-charge; can cancel own cast to dodge emergency mechanics)
 	if Input.is_action_just_pressed("charge") and charge_ability.can_use() and _charge_timer <= 0.0:
 		if cast_bar.is_casting:
 			cast_bar.force_cancel()
@@ -310,9 +343,9 @@ func _handle_actions() -> void:
 
 
 func _fire_primary_shot() -> void:
-	_shoot_timer = SHOOT_INTERVAL
+	_shoot_timer = _active_shoot_interval
 	_muzzle_flash_timer = 0.06
-	var dmg := 12.0 * status.damage_buff_multiplier
+	var dmg := 12.0 * _active_bullet_dmg_mult * status.damage_buff_multiplier
 	var atk := CombatAttack.make(dmg, self, 2.5, false, 0.0, aim_dir * 40.0, &"player_shot")
 	var bullet := ProjectileBullet.new()
 	var muzzle := global_position + aim_dir * 22.0 + Vector2(0.0, -4.0)
@@ -323,7 +356,7 @@ func _fire_primary_shot() -> void:
 
 
 func _perform_interrupt_kick() -> void:
-	_kick_cd = KICK_COOLDOWN
+	_kick_cd = _active_kick_cd_max
 	_kick_visual_timer = KICK_ACTIVE_TIME
 	_kick_interrupted_cast = false
 	kick_hitbox.scale.x = float(facing)
@@ -334,14 +367,14 @@ func _perform_interrupt_kick() -> void:
 
 
 func _on_spell_cast_completed(_spell: SpellData) -> void:
-	_spell_cd = SPELL_COOLDOWN
+	_spell_cd = _active_spell_cd_max
 	_shockwave_ring_timer = 0.35
 	_shockwave_ring_pos = global_position + Vector2(float(facing) * 28.0, 0.0)
 	var dmg := _spell_data.damage * status.damage_buff_multiplier
-	var atk := CombatAttack.make(dmg, self, _spell_data.stagger_on_interrupt, true, 1.8, Vector2(float(facing) * 120.0, -80.0), &"arcane_shockwave")
+	var atk := CombatAttack.make(dmg, self, _active_shockwave_stagger, true, _active_stun_duration, Vector2(float(facing) * 120.0, -80.0), &"arcane_shockwave")
 
 	# Direct AoE check against all enemy hurtboxes within radius (instant crisp shockwave)
-	var radius := 210.0
+	var radius := _active_shockwave_radius
 	for enemy in get_tree().get_nodes_in_group("enemies"):
 		if not is_instance_valid(enemy):
 			continue
@@ -355,12 +388,33 @@ func _on_spell_cast_completed(_spell: SpellData) -> void:
 	CombatFeel.shake(8.0, 0.22)
 
 
-func _on_interrupt_succeeded(_target: Node2D, _spell_name: String) -> void:
+func _on_interrupt_succeeded(target: Node2D, _spell_name: String) -> void:
 	# Core WoW/Action dopamine loop: restore a Charge + grant +25% damage buff for 3.0s
 	_kick_interrupted_cast = true
 	charge_ability.grant_charge(1)
 	status.apply_damage_buff(1.25, 3.0)
 	CombatFeel.spawn_text(global_position + Vector2(0.0, -62.0), "冲锋充能 +1! +25% 伤害", Color(0.35, 1.0, 0.72), 1.05)
+
+	# Breaker Talent Perk: Chain Lightning zaps nearby enemies on every interrupt!
+	if _interrupt_lightning_enabled and target != null and is_instance_valid(target):
+		_trigger_interrupt_chain_lightning(target)
+
+
+func _trigger_interrupt_chain_lightning(origin_target: Node2D) -> void:
+	var zapped := 0
+	var zap_atk := CombatAttack.make(30.0 * status.damage_buff_multiplier, self, 15.0, false, 0.0, Vector2.ZERO, &"breaker_lightning")
+	for enemy in get_tree().get_nodes_in_group("enemies"):
+		if zapped >= 2 or not is_instance_valid(enemy) or not (enemy is Node2D):
+			continue
+		var e2d := enemy as Node2D
+		if e2d.global_position.distance_to(origin_target.global_position) <= 440.0:
+			var hb := e2d.get_node_or_null("HurtboxComponent") as HurtboxComponent
+			if hb != null:
+				hb.receive_hit(zap_atk)
+				_lightning_arcs.append({"from": global_position, "to": e2d.global_position, "timer": 0.24})
+				zapped += 1
+	if zapped > 0:
+		CombatFeel.spawn_text(origin_target.global_position + Vector2(0.0, -76.0), "断法连锁闪电!", Color(1.0, 0.94, 0.42), 1.15)
 
 
 func _on_last_second_interrupt(_target: Node2D, _spell_name: String) -> void:
@@ -414,11 +468,20 @@ func _draw() -> void:
 		var a: float = ghost["alpha"]
 		draw_rect(Rect2(offset + Vector2(-14.0, -23.0), Vector2(28.0, 46.0)), Color(0.2, 0.85, 1.0, a * 0.45))
 
+	# Breaker Chain Lightning arcs
+	for arc in _lightning_arcs:
+		var from_pt: Vector2 = arc["from"] - global_position
+		var to_pt: Vector2 = arc["to"] - global_position
+		var alpha: float = clampf(float(arc["timer"]) / 0.24, 0.0, 1.0)
+		var mid := (from_pt + to_pt) * 0.5 + Vector2(0.0, -24.0)
+		draw_line(from_pt, mid, Color(1.0, 0.94, 0.42, alpha), 4.0, true)
+		draw_line(mid, to_pt, Color(0.35, 0.95, 1.0, alpha), 4.0, true)
+
 	# Expanding Arcane Shockwave ring
 	if _shockwave_ring_timer > 0.0:
 		var t := 1.0 - (_shockwave_ring_timer / 0.35)
 		var ring_offset := _shockwave_ring_pos - global_position
-		var r := lerpf(24.0, 210.0, t)
+		var r := lerpf(24.0, _active_shockwave_radius, t)
 		var alpha := clampf(1.0 - t, 0.0, 1.0)
 		draw_circle(ring_offset, r, Color(0.62, 0.34, 1.0, alpha * 0.16))
 		draw_arc(ring_offset, r, 0.0, TAU, 48, Color(0.75, 0.55, 1.0, alpha * 0.95), 4.0)
