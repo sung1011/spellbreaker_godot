@@ -77,6 +77,18 @@ func screen_flash(color: Color, duration: float = 0.24) -> void:
 	GameEvents.screen_flash_requested.emit(color, duration)
 
 
+func camera_kick(kick_vec: Vector2) -> void:
+	GameEvents.camera_kick_requested.emit(kick_vec)
+
+
+func chroma_pulse(strength: float = 0.012, duration: float = 0.22) -> void:
+	GameEvents.chroma_pulse_requested.emit(strength, duration)
+
+
+func impact_frame(color: Color = Color(1.0, 0.94, 0.45), duration: float = 0.075) -> void:
+	GameEvents.impact_frame_requested.emit(color, duration)
+
+
 func register_interrupt(_is_last_second: bool = false) -> int:
 	interrupt_streak += 1
 	return interrupt_streak

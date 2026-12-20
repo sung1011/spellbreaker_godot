@@ -9,6 +9,7 @@ const ARENA_H := 720.0
 const TEX_ARENA_BG := preload("res://assets/backgrounds/sanctum_arena_bg.jpg")
 const TEX_PLAT_MID := preload("res://assets/env/platform_mid.png")
 const TEX_PLAT_P2 := preload("res://assets/env/platform_p2.png")
+const POST_FX_SHADER := preload("res://assets/shaders/arena_post_fx.gdshader")
 
 var _camera: Camera2D
 var _player: PlayerController
@@ -20,11 +21,32 @@ var _p2_platforms: Array[StaticBody2D] = []
 var _p2_platforms_active: bool = false
 var _pillars: Array[ArenaPillar] = []
 var _pillars_active: bool = false
+var _active_boss: EnemyBase = null
+
+var _post_fx_layer: CanvasLayer = null
+var _post_fx_mat: ShaderMaterial = null
+var _chroma_strength: float = 0.0
+var _chroma_timer: float = 0.0
+var _chroma_duration: float = 0.2
+var _impact_flash_timer: float = 0.0
+var _impact_flash_duration: float = 0.08
+var _impact_flash_color: Color = Color(1.0, 0.94, 0.45)
+
+var _biome_tint: Color = Color(0.92, 0.97, 1.06)
+var _target_biome_tint: Color = Color(0.92, 0.97, 1.06)
+var _biome_ray_col: Color = Color(0.28, 0.80, 1.0)
+var _target_biome_ray_col: Color = Color(0.28, 0.80, 1.0)
+var _biome_floor_col: Color = Color(0.36, 0.78, 1.0)
+var _target_biome_floor_col: Color = Color(0.36, 0.78, 1.0)
+var _phase_intensity: float = 0.0
 
 var _current_mode: EncounterMode = EncounterMode.GAUNTLET
 var _gauntlet_stage: int = 0
 var _shake_intensity: float = 0.0
 var _shake_timer: float = 0.0
+var _shake_duration: float = 0.25
+var _camera_kick_offset: Vector2 = Vector2.ZERO
+var _camera_focus_offset: Vector2 = Vector2.ZERO
 var _zoom_punch_extra: float = 0.0
 var _zoom_punch_timer: float = 0.0
 var _zoom_punch_duration: float = 0.22
@@ -50,9 +72,11 @@ func _ready() -> void:
 
 	_build_sanctum_pillars()
 	CombatVfx.attach_to_world(self)
+	_build_post_fx_layer()
 
 	_hud = CombatHUD.new()
 	_hud.name = "CombatHUD"
+	_hud.layer = 10
 	add_child(_hud)
 	_hud.bind_player(_player)
 
@@ -72,6 +96,11 @@ func _ready() -> void:
 	GameEvents.floating_text_requested.connect(_on_floating_text_requested)
 	GameEvents.camera_shake_requested.connect(_on_camera_shake_requested)
 	GameEvents.camera_zoom_punch_requested.connect(_on_camera_zoom_punch_requested)
+	GameEvents.camera_kick_requested.connect(_on_camera_kick_requested)
+	GameEvents.chroma_pulse_requested.connect(_on_chroma_pulse_requested)
+	GameEvents.impact_frame_requested.connect(_on_impact_frame_requested)
+	GameEvents.boss_registered.connect(_on_boss_registered_biome)
+	GameEvents.boss_unregistered.connect(_on_boss_unregistered_biome)
 	GameEvents.player_died.connect(_on_player_died)
 	GameEvents.arena_phase_changed.connect(_on_arena_phase_changed)
 
@@ -123,6 +152,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			_on_toggle_aim()
 		elif key_ev.physical_keycode == KEY_M:
 			_on_toggle_bgm()
+		elif key_ev.physical_keycode == KEY_H:
+			if _hud != null:
+				_hud.toggle_help_overlay()
 	if not _pause_overlay.is_open and event.is_action_pressed("restart"):
 		_start_mode(_current_mode)
 
@@ -191,40 +223,86 @@ func _return_to_lobby() -> void:
 
 func _process(delta: float) -> void:
 	_env_time += delta
+	_biome_tint = _biome_tint.lerp(_target_biome_tint, minf(1.0, delta * 2.4))
+	_biome_ray_col = _biome_ray_col.lerp(_target_biome_ray_col, minf(1.0, delta * 2.4))
+	_biome_floor_col = _biome_floor_col.lerp(_target_biome_floor_col, minf(1.0, delta * 2.4))
+
 	if _ambient_motes.is_empty():
-		for i in range(32):
+		for i in range(40):
 			_ambient_motes.append({
 				"pos": Vector2(randf_range(50.0, ARENA_W - 50.0), randf_range(40.0, FLOOR_Y - 12.0)),
-				"vy": randf_range(-22.0, -8.0),
-				"drift": randf_range(0.5, 1.8),
+				"vy": randf_range(-26.0, -9.0),
+				"drift": randf_range(0.5, 1.9),
 				"phase": randf_range(0.0, TAU),
-				"r": randf_range(1.4, 3.2),
-				"col": Color(0.36, 0.88, 1.0) if (i % 3 != 0) else Color(1.0, 0.84, 0.42),
+				"r": randf_range(1.4, 3.4),
+				"gold": (i % 3 == 0),
 			})
 	for mote: Dictionary in _ambient_motes:
 		var p: Vector2 = mote["pos"]
-		p.y += float(mote["vy"]) * delta
-		p.x += sin(_env_time * float(mote["drift"]) + float(mote["phase"])) * 10.0 * delta
+		p.y += float(mote["vy"]) * (1.0 + _phase_intensity * 0.45) * delta
+		p.x += sin(_env_time * float(mote["drift"]) + float(mote["phase"])) * 12.0 * delta
 		if p.y < 24.0:
 			p.y = FLOOR_Y - 8.0
 			p.x = randf_range(50.0, ARENA_W - 50.0)
 		mote["pos"] = p
 	queue_redraw()
 
+	# Smooth directional camera kick & Trauma-squared damped shake
+	_camera_kick_offset = _camera_kick_offset.lerp(Vector2.ZERO, minf(1.0, delta * 18.0))
+	var shake_vec := Vector2.ZERO
 	if _shake_timer > 0.0:
-		_shake_timer -= delta
-		var mag := _shake_intensity * maxf(0.0, _shake_timer / 0.25)
-		_camera.offset = Vector2(randf_range(-mag, mag), randf_range(-mag, mag))
-	else:
-		_camera.offset = Vector2.ZERO
+		_shake_timer = maxf(0.0, _shake_timer - delta)
+		var norm := clampf(_shake_timer / maxf(0.05, _shake_duration), 0.0, 1.0)
+		var mag := _shake_intensity * (norm * norm)
+		shake_vec = Vector2(
+			sin(_env_time * 92.0) * mag * 0.7 + randf_range(-mag * 0.35, mag * 0.35),
+			cos(_env_time * 79.0) * mag * 0.7 + randf_range(-mag * 0.35, mag * 0.35)
+		)
 
+	# Subtle dynamic combat framing toward Player + Boss midpoint (strictly clamped within 1280x720)
+	var desired_focus := Vector2.ZERO
+	if _player != null and is_instance_valid(_player):
+		var focus_pt := _player.global_position
+		if _active_boss != null and is_instance_valid(_active_boss) and not _active_boss.health.is_dead:
+			focus_pt = focus_pt.lerp(_active_boss.global_position, 0.48)
+		desired_focus = Vector2(
+			clampf((focus_pt.x - ARENA_W * 0.5) * 0.038, -14.0, 14.0),
+			clampf((focus_pt.y - ARENA_H * 0.5) * 0.025, -8.0, 8.0)
+		)
+	_camera_focus_offset = _camera_focus_offset.lerp(desired_focus, minf(1.0, delta * 4.5))
+
+	var base_zoom := 1.022 # 2.2% framing overscan guarantees dynamic offset & shake never reveal empty margins
+	var punch_z := 0.0
 	if _zoom_punch_timer > 0.0:
 		_zoom_punch_timer = maxf(0.0, _zoom_punch_timer - delta)
 		var t := clampf(_zoom_punch_timer / maxf(0.01, _zoom_punch_duration), 0.0, 1.0)
-		var z := 1.0 + _zoom_punch_extra * (t * t)
-		_camera.zoom = Vector2(z, z)
-	else:
-		_camera.zoom = Vector2.ONE
+		punch_z = _zoom_punch_extra * (t * t)
+	var final_zoom := base_zoom + punch_z
+	_camera.zoom = Vector2(final_zoom, final_zoom)
+
+	var max_ox := maxf(0.0, (ARENA_W * 0.5) * (1.0 - 1.0 / final_zoom))
+	var max_oy := maxf(0.0, (ARENA_H * 0.5) * (1.0 - 1.0 / final_zoom))
+	var total_off := _camera_focus_offset + _camera_kick_offset + shake_vec
+	_camera.offset = Vector2(clampf(total_off.x, -max_ox, max_ox), clampf(total_off.y, -max_oy, max_oy))
+
+	# Tick Full-Screen Post-Process Shader uniforms
+	if _chroma_timer > 0.0:
+		_chroma_timer = maxf(0.0, _chroma_timer - delta)
+	if _impact_flash_timer > 0.0:
+		_impact_flash_timer = maxf(0.0, _impact_flash_timer - delta)
+	if _post_fx_mat != null:
+		var c_frac := (_chroma_timer / maxf(0.01, _chroma_duration)) if _chroma_timer > 0.0 else 0.0
+		var i_frac := (_impact_flash_timer / maxf(0.01, _impact_flash_duration)) if _impact_flash_timer > 0.0 else 0.0
+		var low_hp := 0.0
+		if _player != null and is_instance_valid(_player) and not _player.health.is_dead:
+			var hr := _player.health.get_ratio()
+			if hr <= 0.32:
+				low_hp = clampf((0.32 - hr) / 0.24, 0.2, 1.0)
+		_post_fx_mat.set_shader_parameter("biome_tint", Vector3(_biome_tint.r, _biome_tint.g, _biome_tint.b))
+		_post_fx_mat.set_shader_parameter("chroma_strength", _chroma_strength * c_frac * c_frac)
+		_post_fx_mat.set_shader_parameter("impact_flash", i_frac)
+		_post_fx_mat.set_shader_parameter("impact_color", Vector3(_impact_flash_color.r, _impact_flash_color.g, _impact_flash_color.b))
+		_post_fx_mat.set_shader_parameter("low_hp_pulse", low_hp)
 
 	_tick_mythic_plus_affixes(delta)
 
@@ -595,12 +673,69 @@ func _get_current_encounter_key() -> String:
 			return "gauntlet"
 
 
+func _build_post_fx_layer() -> void:
+	_post_fx_layer = CanvasLayer.new()
+	_post_fx_layer.name = "PostFxLayer"
+	_post_fx_layer.layer = 8
+	var rect := ColorRect.new()
+	rect.name = "PostFxRect"
+	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rect.color = Color.WHITE
+	if POST_FX_SHADER != null:
+		_post_fx_mat = ShaderMaterial.new()
+		_post_fx_mat.shader = POST_FX_SHADER
+		rect.material = _post_fx_mat
+	_post_fx_layer.add_child(rect)
+	add_child(_post_fx_layer)
+
+
+func _on_boss_registered_biome(boss: Node2D) -> void:
+	if boss is EnemyBase:
+		_active_boss = boss as EnemyBase
+	_phase_intensity = 0.0
+	if boss is VoidWeaverBoss:
+		_target_biome_tint = Color(1.02, 0.86, 1.18)
+		_target_biome_ray_col = Color(0.76, 0.36, 1.0)
+		_target_biome_floor_col = Color(0.80, 0.44, 1.0)
+	elif boss is InquisitorVaelkBoss:
+		_target_biome_tint = Color(1.12, 0.94, 0.84)
+		_target_biome_ray_col = Color(1.0, 0.78, 0.28)
+		_target_biome_floor_col = Color(1.0, 0.68, 0.28)
+	elif boss is FlamecallerRaggBoss:
+		_target_biome_tint = Color(1.18, 0.86, 0.74)
+		_target_biome_ray_col = Color(1.0, 0.44, 0.16)
+		_target_biome_floor_col = Color(1.0, 0.52, 0.20)
+	elif boss is TwinArcanistsBoss:
+		_target_biome_tint = Color(1.04, 0.98, 1.06)
+		_target_biome_ray_col = Color(1.0, 0.84, 0.38)
+		_target_biome_floor_col = Color(0.38, 0.86, 1.0)
+	elif boss is ArchonSingularityBoss:
+		_target_biome_tint = Color(0.86, 0.98, 1.16)
+		_target_biome_ray_col = Color(0.28, 0.92, 1.0)
+		_target_biome_floor_col = Color(0.36, 0.92, 1.0)
+	else:
+		_target_biome_tint = Color(0.92, 0.97, 1.06)
+		_target_biome_ray_col = Color(0.28, 0.80, 1.0)
+		_target_biome_floor_col = Color(0.36, 0.78, 1.0)
+
+
+func _on_boss_unregistered_biome(boss: Node2D) -> void:
+	if _active_boss == boss:
+		_active_boss = null
+
+
 func _on_arena_phase_changed(new_phase: int) -> void:
 	if new_phase >= 2:
 		_set_p2_platforms_enabled(true)
+		_phase_intensity = clampf(float(new_phase - 1) * 0.55, 0.5, 1.0)
+		if _active_boss != null and is_instance_valid(_active_boss):
+			CombatVfx.spawn_boss_phase_burst(_active_boss.global_position, _target_biome_ray_col)
+		CombatFeel.chroma_pulse(0.015, 0.32)
 
 
 func _on_player_died() -> void:
+	CombatFeel.chroma_pulse(0.018, 0.38)
 	_hud.show_banner("你已阵亡", "按 R 重开 / Tab 切难度（观察红条躲避、冲锋踢青金条、击晕断紫条）")
 
 
@@ -614,50 +749,88 @@ func _on_camera_shake_requested(intensity: float, duration: float) -> void:
 	if not SaveManager.is_screen_shake_enabled():
 		return
 	_shake_intensity = maxf(_shake_intensity, intensity)
+	_shake_duration = maxf(0.05, duration)
 	_shake_timer = maxf(_shake_timer, duration)
 
 
+func _on_camera_kick_requested(kick_vec: Vector2) -> void:
+	if not SaveManager.is_screen_shake_enabled():
+		return
+	_camera_kick_offset = (_camera_kick_offset + kick_vec).limit_length(18.0)
+
+
+func _on_chroma_pulse_requested(strength: float, duration: float) -> void:
+	if not SaveManager.is_screen_shake_enabled():
+		return
+	_chroma_strength = maxf(_chroma_strength, clampf(strength, 0.0, 0.026))
+	_chroma_duration = maxf(0.05, duration)
+	_chroma_timer = maxf(_chroma_timer, duration)
+
+
+func _on_impact_frame_requested(color: Color, duration: float) -> void:
+	if not SaveManager.is_screen_shake_enabled():
+		return
+	_impact_flash_color = color
+	_impact_flash_duration = maxf(0.03, duration)
+	_impact_flash_timer = maxf(_impact_flash_timer, duration)
+
+
 func _draw() -> void:
-	# High-craft Gothic-Arcane Sanctum Cathedral backdrop aligned to FLOOR_Y
+	# 1. High-craft Gothic-Arcane Sanctum Cathedral backdrop aligned to FLOOR_Y
 	draw_texture_rect(TEX_ARENA_BG, Rect2(0.0, 0.0, ARENA_W, ARENA_H), false)
 
-	# Subtle breathing arcane aura over the distant stained-glass rose window
-	var rose_pulse := 0.5 + 0.5 * sin(_env_time * 1.4)
-	draw_circle(Vector2(640.0, 325.0), 145.0, Color(0.24, 0.72, 1.0, 0.04 + 0.03 * rose_pulse))
+	# 2. Volumetric Gothic Rose-Window God Rays tinted dynamically to active Boss Biome!
+	var ray_pulse := 0.72 + 0.28 * sin(_env_time * 1.55)
+	var ray_a := (0.048 + 0.028 * _phase_intensity) * ray_pulse
+	var rc := _biome_ray_col
+	var ray_polys := [
+		PackedVector2Array([Vector2(540.0, 220.0), Vector2(635.0, 220.0), Vector2(440.0, FLOOR_Y), Vector2(265.0, FLOOR_Y)]),
+		PackedVector2Array([Vector2(605.0, 215.0), Vector2(675.0, 215.0), Vector2(720.0, FLOOR_Y), Vector2(560.0, FLOOR_Y)]),
+		PackedVector2Array([Vector2(645.0, 220.0), Vector2(740.0, 220.0), Vector2(1015.0, FLOOR_Y), Vector2(840.0, FLOOR_Y)]),
+	]
+	for poly: PackedVector2Array in ray_polys:
+		draw_colored_polygon(poly, Color(rc.r, rc.g, rc.b, ray_a))
 
-	# Soft atmospheric ground mist right above the carved stone floor
-	draw_rect(Rect2(36.0, FLOOR_Y - 34.0, ARENA_W - 72.0, 34.0), Color(0.14, 0.22, 0.38, 0.14))
+	# Breathing stained-glass rose window halo
+	draw_circle(Vector2(640.0, 325.0), 158.0, Color(rc.r, rc.g, rc.b, 0.055 + 0.035 * ray_pulse))
+	draw_circle(Vector2(640.0, 325.0), 84.0, Color(rc.r, rc.g, rc.b, 0.045 * ray_pulse))
 
-	# Drifting luminous mana motes & embers
+	# 3. Soft atmospheric floor bounce mist & Boss biome reflection strip
+	draw_rect(Rect2(32.0, FLOOR_Y - 40.0, ARENA_W - 64.0, 40.0), Color(rc.r * 0.45, rc.g * 0.45, rc.b * 0.52, 0.13 + 0.05 * _phase_intensity))
+
+	# 4. Drifting luminous mana motes & embers tinted by Boss Biome
 	for mote: Dictionary in _ambient_motes:
 		var mp: Vector2 = mote["pos"]
 		var mr: float = mote["r"]
-		var mc: Color = mote["col"]
+		var mc: Color = Color(1.0, 0.86, 0.44) if bool(mote.get("gold", false)) else _biome_ray_col.lightened(0.2)
 		var tw := 0.45 + 0.55 * sin(_env_time * 3.0 + float(mote["phase"]))
-		draw_circle(mp, mr * 2.2, Color(mc.r, mc.g, mc.b, 0.14 * tw))
-		draw_circle(mp, mr, Color(mc.r, mc.g, mc.b, 0.65 * tw))
+		draw_circle(mp, mr * 2.5, Color(mc.r, mc.g, mc.b, 0.16 * tw))
+		draw_circle(mp, mr, Color(mc.r, mc.g, mc.b, 0.72 * tw))
 
-	# Subtle dark obsidian arena edge framing (leaves cathedral architecture visible)
-	draw_rect(Rect2(0.0, 0.0, 32.0, ARENA_H), Color(0.04, 0.05, 0.09, 0.86))
-	draw_line(Vector2(32.0, 0.0), Vector2(32.0, FLOOR_Y), Color(0.32, 0.48, 0.72, 0.45), 2.0)
-	draw_rect(Rect2(ARENA_W - 32.0, 0.0, 32.0, ARENA_H), Color(0.04, 0.05, 0.09, 0.86))
-	draw_line(Vector2(ARENA_W - 32.0, 0.0), Vector2(ARENA_W - 32.0, FLOOR_Y), Color(0.32, 0.48, 0.72, 0.45), 2.0)
+	# 5. Subtle obsidian cathedral pillar framing at edges
+	draw_rect(Rect2(0.0, 0.0, 32.0, ARENA_H), Color(0.03, 0.04, 0.08, 0.88))
+	draw_line(Vector2(32.0, 0.0), Vector2(32.0, FLOOR_Y), Color(_biome_floor_col.r, _biome_floor_col.g, _biome_floor_col.b, 0.48), 2.0)
+	draw_rect(Rect2(ARENA_W - 32.0, 0.0, 32.0, ARENA_H), Color(0.03, 0.04, 0.08, 0.88))
+	draw_line(Vector2(ARENA_W - 32.0, 0.0), Vector2(ARENA_W - 32.0, FLOOR_Y), Color(_biome_floor_col.r, _biome_floor_col.g, _biome_floor_col.b, 0.48), 2.0)
 
-	# Crisp luminous combat floor contact line on top of painted stone deck
-	draw_line(Vector2(32.0, FLOOR_Y), Vector2(ARENA_W - 32.0, FLOOR_Y), Color(0.36, 0.72, 0.96, 0.55), 2.0)
+	# 6. Crisp luminous combat deck line + subtle pulsing stone runes
+	draw_line(Vector2(32.0, FLOOR_Y), Vector2(ARENA_W - 32.0, FLOOR_Y), Color(_biome_floor_col.r, _biome_floor_col.g, _biome_floor_col.b, 0.65), 2.2)
+	var rune_a := 0.22 + 0.16 * sin(_env_time * 2.6)
+	for rx in range(110, 1200, 140):
+		var fx := float(rx)
+		draw_line(Vector2(fx - 14.0, FLOOR_Y + 6.0), Vector2(fx + 14.0, FLOOR_Y + 6.0), Color(_biome_floor_col.r, _biome_floor_col.g, _biome_floor_col.b, rune_a), 2.0)
 
-	# Sculpted hovering mid one-way platform
-	_draw_platform_visual(Vector2(640.0, 505.0), Vector2(240.0, 68.0), TEX_PLAT_MID, Color(0.28, 0.82, 1.0))
+	# 7. Sculpted hovering mid one-way platform
+	_draw_platform_visual(Vector2(640.0, 505.0), Vector2(240.0, 68.0), TEX_PLAT_MID, _biome_floor_col)
 
-	# Phase 2 glowing violet floating platforms
+	# 8. Phase 2 glowing floating platforms
 	if _p2_platforms_active:
-		_draw_platform_visual(Vector2(310.0, 448.0), Vector2(230.0, 68.0), TEX_PLAT_P2, Color(0.82, 0.42, 1.0))
-		_draw_platform_visual(Vector2(970.0, 448.0), Vector2(230.0, 68.0), TEX_PLAT_P2, Color(0.82, 0.42, 1.0))
+		_draw_platform_visual(Vector2(310.0, 448.0), Vector2(230.0, 68.0), TEX_PLAT_P2, Color(0.84, 0.44, 1.0))
+		_draw_platform_visual(Vector2(970.0, 448.0), Vector2(230.0, 68.0), TEX_PLAT_P2, Color(0.84, 0.44, 1.0))
 
 
 func _draw_platform_visual(center: Vector2, draw_size: Vector2, tex: Texture2D, glow_col: Color) -> void:
 	var hover := sin(_env_time * 2.6 + center.x * 0.01) * 2.0
 	var rect := Rect2(Vector2(center.x - draw_size.x * 0.5, center.y - 17.0 + hover), draw_size)
-	# Subtle light cone beneath floating rune platform
-	draw_circle(Vector2(center.x, center.y + 18.0 + hover), 42.0, Color(glow_col.r, glow_col.g, glow_col.b, 0.12))
+	draw_circle(Vector2(center.x, center.y + 18.0 + hover), 48.0, Color(glow_col.r, glow_col.g, glow_col.b, 0.16))
 	draw_texture_rect(tex, rect, false)

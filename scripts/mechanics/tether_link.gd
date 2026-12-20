@@ -112,23 +112,30 @@ func _draw() -> void:
 	var col := Color(1.0, 0.36, 0.16).lerp(Color(0.32, 1.0, 0.72), stretch)
 	var thickness := lerpf(5.5, 2.0, stretch) + 0.8 * sin(_pulse)
 
-	# Draw jagged energy tether polyline
-	var segs := 10
+	# Draw dual-layer glowing plasma tether polyline
+	var segs := 12
 	var pts := PackedVector2Array()
 	var dir := (_target_pos - _anchor_pos).normalized()
 	var perp := Vector2(-dir.y, dir.x)
 	for i in range(segs + 1):
 		var t := float(i) / float(segs)
 		var base_p := _anchor_pos.lerp(_target_pos, t)
-		var amp := (1.0 - stretch * 0.7) * 9.0 * sin(t * PI)
-		var jitter := sin(_pulse * 1.4 + float(i) * 1.9) * amp
+		var amp := (1.0 - stretch * 0.65) * 10.0 * sin(t * PI)
+		var jitter := sin(_pulse * 1.6 + float(i) * 2.1) * amp
 		pts.append(base_p + perp * jitter)
-	draw_polyline(pts, col, maxf(1.5, thickness), true)
-	draw_circle(_anchor_pos, 9.0, col)
-	draw_circle(_target_pos, 9.0, col)
+	draw_polyline(pts, Color(col.r, col.g, col.b, 0.34), maxf(5.0, thickness * 2.8), true)
+	draw_polyline(pts, col, maxf(2.0, thickness), true)
+	draw_polyline(pts, Color(1.0, 0.98, 0.94, 0.85), maxf(1.2, thickness * 0.38), true)
+	for pt: Vector2 in [_anchor_pos, _target_pos]:
+		draw_circle(pt, 16.0, Color(col.r, col.g, col.b, 0.25))
+		draw_circle(pt, 8.5, col)
+		draw_circle(pt, 4.0, Color.WHITE)
 
 	var font := ThemeDB.fallback_font
 	if font != null:
 		var mid := (_anchor_pos + _target_pos) * 0.5
 		var pct := int(roundf(stretch * 100.0))
-		draw_string(font, mid + Vector2(-72.0, -14.0), "拉开扯断 %d%% (%.1fs)" % [pct, rem], HORIZONTAL_ALIGNMENT_CENTER, 144.0, 12, col)
+		var pill := Rect2(mid.x - 68.0, mid.y - 29.0, 136.0, 19.0)
+		draw_rect(pill, Color(0.03, 0.05, 0.10, 0.84))
+		draw_rect(pill, Color(col.r, col.g, col.b, 0.65), false, 1.0)
+		draw_string(font, mid + Vector2(-72.0, -15.0), "拉开扯断 %d%% (%.1fs)" % [pct, rem], HORIZONTAL_ALIGNMENT_CENTER, 144.0, 11.5, col)

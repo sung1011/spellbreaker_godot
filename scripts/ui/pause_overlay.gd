@@ -1,6 +1,6 @@
 class_name PauseOverlay
 extends CanvasLayer
-## High-contrast in-combat Pause & Accessibility Settings Menu (Esc).
+## High-craft Dark-Arcane Glass Pause, Settings & Keybind Overlay (Esc).
 
 signal resume_requested()
 signal restart_requested()
@@ -33,9 +33,9 @@ func _ready() -> void:
 	visible = false
 
 	for i in range(11):
-		_item_rects.append(Rect2(410.0, 128.0 + float(i) * 43.0, 460.0, 36.0))
+		_item_rects.append(Rect2(400.0, 128.0 + float(i) * 43.0, 480.0, 36.0))
 	for i in range(KeybindManager.REBINDABLE_ACTIONS.size() + 2):
-		_keybind_rects.append(Rect2(390.0, 148.0 + float(i) * 48.0, 500.0, 40.0))
+		_keybind_rects.append(Rect2(380.0, 148.0 + float(i) * 48.0, 520.0, 40.0))
 
 
 func open_menu() -> void:
@@ -47,6 +47,7 @@ func open_menu() -> void:
 	selected_idx = 0
 	visible = true
 	get_tree().paused = true
+	SfxSynth.play(&"ui_click", 0.02, -4.0)
 	_canvas.queue_redraw()
 
 
@@ -58,6 +59,7 @@ func close_menu() -> void:
 	capturing_action = ""
 	visible = false
 	get_tree().paused = false
+	SfxSynth.play(&"ui_click", 0.02, -5.0)
 	_canvas.queue_redraw()
 
 
@@ -85,12 +87,21 @@ func _input(event: InputEvent) -> void:
 		return
 
 	var active_rects: Array[Rect2] = _keybind_rects if in_keybind_menu else _item_rects
-	if event is InputEventKey and event.pressed and not event.echo:
+	if event is InputEventMouseMotion:
+		var mpos := (event as InputEventMouseMotion).position
+		for i in range(active_rects.size()):
+			if active_rects[i].has_point(mpos) and selected_idx != i:
+				selected_idx = i
+				SfxSynth.play(&"ui_hover", 0.03, -6.0)
+				_canvas.queue_redraw()
+				return
+	elif event is InputEventKey and event.pressed and not event.echo:
 		var kev := event as InputEventKey
 		if kev.physical_keycode == KEY_ESCAPE:
 			if in_keybind_menu:
 				in_keybind_menu = false
 				selected_idx = 0
+				SfxSynth.play(&"ui_click", 0.02, -4.0)
 				_canvas.queue_redraw()
 			else:
 				close_menu()
@@ -98,10 +109,12 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		elif kev.physical_keycode == KEY_UP or kev.physical_keycode == KEY_W:
 			selected_idx = posmod(selected_idx - 1, active_rects.size())
+			SfxSynth.play(&"ui_hover", 0.03, -6.0)
 			_canvas.queue_redraw()
 			get_viewport().set_input_as_handled()
 		elif kev.physical_keycode == KEY_DOWN or kev.physical_keycode == KEY_S:
 			selected_idx = posmod(selected_idx + 1, active_rects.size())
+			SfxSynth.play(&"ui_hover", 0.03, -6.0)
 			_canvas.queue_redraw()
 			get_viewport().set_input_as_handled()
 		elif kev.physical_keycode == KEY_ENTER or kev.physical_keycode == KEY_KP_ENTER or kev.physical_keycode == KEY_SPACE:
@@ -124,6 +137,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _activate_item(idx: int) -> void:
+	SfxSynth.play(&"ui_click", 0.02, -3.0)
 	match idx:
 		0:
 			close_menu()
@@ -162,6 +176,7 @@ func _activate_item(idx: int) -> void:
 
 
 func _activate_keybind_item(idx: int) -> void:
+	SfxSynth.play(&"ui_click", 0.02, -3.0)
 	var count := KeybindManager.REBINDABLE_ACTIONS.size()
 	if idx < count:
 		capturing_action = str(KeybindManager.REBINDABLE_ACTIONS[idx]["action"])
@@ -176,6 +191,26 @@ func _activate_keybind_item(idx: int) -> void:
 		_canvas.queue_redraw()
 
 
+func _draw_bevel_panel(rect: Rect2, bg: Color, border: Color, bw: float = 1.6, corners: bool = false) -> void:
+	_canvas.draw_rect(Rect2(rect.position + Vector2(2.0, 3.0), rect.size), Color(0.01, 0.02, 0.05, 0.56))
+	_canvas.draw_rect(rect, bg)
+	_canvas.draw_rect(Rect2(rect.position.x + 1.0, rect.position.y + 1.0, rect.size.x - 2.0, minf(16.0, rect.size.y * 0.36)), Color(1.0, 1.0, 1.0, 0.055))
+	_canvas.draw_rect(rect, border, false, bw)
+	if corners:
+		var c := border.lightened(0.28)
+		var l := 8.0
+		var p := rect.position
+		var e := rect.end
+		_canvas.draw_line(p, p + Vector2(l, 0.0), c, 2.2)
+		_canvas.draw_line(p, p + Vector2(0.0, l), c, 2.2)
+		_canvas.draw_line(Vector2(e.x, p.y), Vector2(e.x - l, p.y), c, 2.2)
+		_canvas.draw_line(Vector2(e.x, p.y), Vector2(e.x, p.y + l), c, 2.2)
+		_canvas.draw_line(Vector2(p.x, e.y), Vector2(p.x + l, e.y), c, 2.2)
+		_canvas.draw_line(Vector2(p.x, e.y), Vector2(p.x, e.y - l), c, 2.2)
+		_canvas.draw_line(e, e - Vector2(l, 0.0), c, 2.2)
+		_canvas.draw_line(e, e - Vector2(0.0, l), c, 2.2)
+
+
 func _on_draw() -> void:
 	if not is_open:
 		return
@@ -183,68 +218,77 @@ func _on_draw() -> void:
 	if font == null:
 		return
 
-	_canvas.draw_rect(Rect2(0.0, 0.0, 1280.0, 720.0), Color(0.02, 0.03, 0.06, 0.74))
-	var panel := Rect2(360.0, 56.0, 560.0, 596.0)
-	_canvas.draw_rect(panel, Color(0.06, 0.08, 0.14, 0.96))
-	_canvas.draw_rect(panel, Color(0.32, 0.86, 1.0), false, 2.5)
+	_canvas.draw_rect(Rect2(0.0, 0.0, 1280.0, 720.0), Color(0.015, 0.022, 0.05, 0.78))
+	var panel := Rect2(348.0, 50.0, 584.0, 610.0)
+	_draw_bevel_panel(panel, Color(0.045, 0.065, 0.125, 0.96), Color(0.92, 0.76, 0.40, 0.90), 2.2, true)
+	_canvas.draw_line(panel.position + Vector2(36.0, 102.0), panel.position + Vector2(panel.size.x - 36.0, 102.0), Color(1.0, 0.84, 0.36, 0.42), 1.2)
 
 	if in_keybind_menu:
 		_draw_keybind_menu(font, panel)
 		return
 
-	_canvas.draw_string(font, Vector2(panel.position.x, panel.position.y + 34.0), "暂停与设置  //  PAUSED & SETTINGS", HORIZONTAL_ALIGNMENT_CENTER, panel.size.x, 19, Color(1.0, 0.88, 0.32))
-	_canvas.draw_string(font, Vector2(panel.position.x, panel.position.y + 54.0), "上下键 / 鼠标选择 · Enter 切换 · Esc 继续", HORIZONTAL_ALIGNMENT_CENTER, panel.size.x, 11.0, Color(0.7, 0.78, 0.9))
+	_canvas.draw_string(font, Vector2(panel.position.x, panel.position.y + 42.0), "暂停与设置  //  PAUSED & SETTINGS", HORIZONTAL_ALIGNMENT_CENTER, panel.size.x, 19.5, Color(1.0, 0.90, 0.38))
+	_canvas.draw_string(font, Vector2(panel.position.x, panel.position.y + 68.0), "鼠标悬停或上下键选择  ·  点击 / Enter 切换  ·  Esc 继续", HORIZONTAL_ALIGNMENT_CENTER, panel.size.x, 11.2, Color(0.72, 0.82, 0.94))
 
 	var diff := CombatStats.get_difficulty_profile()
 	var talent := CombatStats.get_talent_profile()
 	var free_aim := bool(SaveManager.get_setting("free_mouse_aim", false))
-	var labels: Array[String] = [
-		"继续战斗  (Esc)",
-		"重新开始当前试炼  (R)",
-		"难度：[%s]  (切换并重开)" % str(diff["name"]),
-		"流派：[%s]" % str(talent["name"]),
-		"瞄准模式：[%s]  (F)" % ("360° 鼠标" if free_aim else "8向 跑轰"),
-		"屏幕震动：[%s]" % ("开启" if SaveManager.is_screen_shake_enabled() else "关闭"),
-		"色盲高对比读条：[%s]" % ("开启 (蓝/橙/品红)" if SaveManager.is_colorblind_palette() else "关闭 (默认)"),
-		"音效 SFX：[%s]" % ("静音" if SfxSynth.muted else "开启"),
-		"音乐 BGM：[%s]  (M)" % ("静音" if BgmSynth.muted else "开启"),
-		"自定义键位设置 (键鼠改键)",
-		"返回试炼大厅",
+	var items := [
+		["继续战斗", "Esc", Color(0.36, 0.94, 0.72)],
+		["重新开始当前试炼", "R", Color(0.36, 0.90, 1.0)],
+		["试炼难度（切换并重开）", str(diff["name"]), diff["color"]],
+		["战斗流派", str(talent["name"]), talent["color"]],
+		["瞄准模式 (F)", "360° 鼠标" if free_aim else "8向 跑轰", Color(0.45, 0.92, 1.0)],
+		["屏幕震动与后处理冲击", "开启" if SaveManager.is_screen_shake_enabled() else "关闭", Color(0.36, 0.94, 0.72) if SaveManager.is_screen_shake_enabled() else Color(0.60, 0.66, 0.78)],
+		["色盲高对比读条", "开启" if SaveManager.is_colorblind_palette() else "关闭", Color(1.0, 0.86, 0.34) if SaveManager.is_colorblind_palette() else Color(0.60, 0.66, 0.78)],
+		["音效 SFX", "静音" if SfxSynth.muted else "开启", Color(0.60, 0.66, 0.78) if SfxSynth.muted else Color(0.36, 0.94, 0.72)],
+		["音乐 BGM (M)", "静音" if BgmSynth.muted else "开启", Color(0.60, 0.66, 0.78) if BgmSynth.muted else Color(0.36, 0.94, 0.72)],
+		["自定义键位设置", "键鼠改键 →", Color(1.0, 0.88, 0.36)],
+		["返回试炼大厅", "大厅", Color(1.0, 0.48, 0.56)],
 	]
 
-	for i in range(labels.size()):
+	for i in range(items.size()):
 		var rect: Rect2 = _item_rects[i]
 		var sel := (selected_idx == i)
-		var border := Color(1.0, 0.86, 0.32) if sel else Color(0.28, 0.38, 0.54, 0.8)
-		_canvas.draw_rect(rect, Color(0.14, 0.2, 0.32, 0.95) if sel else Color(0.08, 0.11, 0.18, 0.9))
-		_canvas.draw_rect(rect, border, false, 2.2 if sel else 1.2)
-		_canvas.draw_string(font, rect.position + Vector2(0.0, 23.0), labels[i], HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 12.8, Color.WHITE if sel else Color(0.78, 0.84, 0.94))
+		var border := Color(1.0, 0.88, 0.36) if sel else Color(0.28, 0.38, 0.56, 0.65)
+		var bg := Color(0.11, 0.16, 0.28, 0.96) if sel else Color(0.06, 0.09, 0.16, 0.86)
+		_draw_bevel_panel(rect, bg, border, 2.0 if sel else 1.1, sel)
+		_canvas.draw_string(font, rect.position + Vector2(18.0, 23.0), items[i][0], HORIZONTAL_ALIGNMENT_LEFT, 290.0, 12.6, Color.WHITE if sel else Color(0.80, 0.86, 0.95))
+		var badge_col: Color = items[i][2]
+		var badge := Rect2(rect.end.x - 122.0, rect.position.y + 6.0, 108.0, 24.0)
+		_canvas.draw_rect(badge, Color(badge_col.r * 0.16, badge_col.g * 0.16, badge_col.b * 0.20, 0.92))
+		_canvas.draw_rect(badge, Color(badge_col.r, badge_col.g, badge_col.b, 0.75), false, 1.2)
+		_canvas.draw_string(font, badge.position + Vector2(0.0, 16.5), items[i][1], HORIZONTAL_ALIGNMENT_CENTER, badge.size.x, 11.2, badge_col)
 
 
 func _draw_keybind_menu(font: Font, panel: Rect2) -> void:
-	_canvas.draw_string(font, Vector2(panel.position.x, panel.position.y + 38.0), "自定义键位设置  //  KEYBINDING", HORIZONTAL_ALIGNMENT_CENTER, panel.size.x, 19, Color(1.0, 0.88, 0.32))
-	var hint := "请按下新的键盘按键... (Esc 取消)" if not capturing_action.is_empty() else "点击或按 Enter 改键 · 自动持久保存 · Esc 返回"
-	var hint_col := Color(1.0, 0.86, 0.28) if not capturing_action.is_empty() else Color(0.7, 0.78, 0.9)
-	_canvas.draw_string(font, Vector2(panel.position.x, panel.position.y + 62.0), hint, HORIZONTAL_ALIGNMENT_CENTER, panel.size.x, 11.5, hint_col)
+	_canvas.draw_string(font, Vector2(panel.position.x, panel.position.y + 42.0), "自定义键位设置  //  KEYBINDING", HORIZONTAL_ALIGNMENT_CENTER, panel.size.x, 19.5, Color(1.0, 0.90, 0.38))
+	var hint := "请按下新的键盘按键... (Esc 取消)" if not capturing_action.is_empty() else "点击或按 Enter 改键  ·  自动持久保存  ·  Esc 返回"
+	var hint_col := Color(1.0, 0.88, 0.30) if not capturing_action.is_empty() else Color(0.72, 0.82, 0.94)
+	_canvas.draw_string(font, Vector2(panel.position.x, panel.position.y + 68.0), hint, HORIZONTAL_ALIGNMENT_CENTER, panel.size.x, 11.5, hint_col)
 
 	var count := KeybindManager.REBINDABLE_ACTIONS.size()
 	for i in range(_keybind_rects.size()):
 		var rect: Rect2 = _keybind_rects[i]
 		var sel := (selected_idx == i)
 		var is_cap := false
-		var text := ""
+		var left_txt := ""
+		var right_txt := ""
 		if i < count:
 			var entry: Dictionary = KeybindManager.REBINDABLE_ACTIONS[i]
 			var act := str(entry["action"])
 			is_cap = (capturing_action == act)
-			var key_str := "等待按键..." if is_cap else "[ %s ]" % KeybindManager.get_action_key_label(act)
-			text = "%s    →    %s" % [str(entry["label"]), key_str]
+			left_txt = str(entry["label"])
+			right_txt = "等待按键..." if is_cap else "[ %s ]" % KeybindManager.get_action_key_label(act)
 		elif i == count:
-			text = "恢复默认键位 (A / D / Space / J / Shift / L / U)"
+			left_txt = "恢复默认键位"
+			right_txt = "重置默认"
 		else:
-			text = "返回暂停菜单"
+			left_txt = "返回暂停菜单"
+			right_txt = "Esc"
 
-		var border := Color(0.35, 1.0, 0.72) if is_cap else (Color(1.0, 0.86, 0.32) if sel else Color(0.28, 0.38, 0.54, 0.8))
-		_canvas.draw_rect(rect, Color(0.18, 0.24, 0.36, 0.96) if (sel or is_cap) else Color(0.08, 0.11, 0.18, 0.9))
-		_canvas.draw_rect(rect, border, false, 2.4 if (sel or is_cap) else 1.2)
-		_canvas.draw_string(font, rect.position + Vector2(0.0, 25.5), text, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 13.0, Color(1.0, 0.94, 0.42) if is_cap else (Color.WHITE if sel else Color(0.78, 0.84, 0.94)))
+		var border := Color(0.35, 1.0, 0.72) if is_cap else (Color(1.0, 0.88, 0.34) if sel else Color(0.28, 0.38, 0.56, 0.65))
+		var bg := Color(0.12, 0.18, 0.30, 0.96) if (sel or is_cap) else Color(0.06, 0.09, 0.16, 0.86)
+		_draw_bevel_panel(rect, bg, border, 2.2 if (sel or is_cap) else 1.1, sel or is_cap)
+		_canvas.draw_string(font, rect.position + Vector2(20.0, 25.0), left_txt, HORIZONTAL_ALIGNMENT_LEFT, 310.0, 12.8, Color.WHITE if (sel or is_cap) else Color(0.80, 0.86, 0.95))
+		_canvas.draw_string(font, rect.position + Vector2(330.0, 25.0), right_txt, HORIZONTAL_ALIGNMENT_RIGHT, 170.0, 12.5, Color(0.38, 1.0, 0.74) if is_cap else Color(1.0, 0.88, 0.38))

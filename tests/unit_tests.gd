@@ -43,6 +43,7 @@ func _run_all() -> void:
 	await _run_async_test("Integration: Twin Arcanists shared HP/Stagger pool & Sol/Luna dual-control casts", _test_twin_arcanists_integration)
 	await _run_async_test("Integration: Boss 5 Archon Singularity 3 phases, Mirror Clone shatter stagger & P3 soft enrage", _test_archon_boss_integration)
 	await _run_async_test("Integration: Mythic-exclusive boss variants (dual Grimoires, double SoakTowers, dual EmberImps)", _test_mythic_variants_integration)
+	await _run_async_test("v1.1 Visuals, Additive VFX, Post-FX & Combat Feel: 10 player poses, BLEND_MODE_ADD, kick lunge & [H] HUD overlay", _test_v11_polish_and_postfx)
 
 	CombatStats.set_difficulty(DifficultyConfig.Tier.NORMAL)
 	CombatStats.set_talent(TalentBuild.Spec.BREAKER)
@@ -935,6 +936,54 @@ func _test_mythic_plus_affixes() -> void:
 	arena.queue_free()
 	await get_tree().process_frame
 	CombatStats.clear_affixes()
+
+
+func _test_v11_polish_and_postfx() -> void:
+	# 1. Post-process & upgraded sprite shaders load cleanly
+	var post_sh := load("res://assets/shaders/arena_post_fx.gdshader") as Shader
+	var sp_sh := load("res://assets/shaders/sprite_combat_fx.gdshader") as Shader
+	_assert_true(post_sh != null and post_sh.code.contains("chroma_strength"), "arena_post_fx.gdshader loads cleanly with chroma & impact uniforms")
+	_assert_true(sp_sh != null and sp_sh.code.contains("ambient_tint"), "sprite_combat_fx.gdshader loads cleanly with ambient integration")
+
+	# 2. All 10 upgraded Player poses exist
+	for pose in ["idle", "run1", "run2", "run3", "run4", "jump", "fall", "dash", "kick", "cast"]:
+		_assert_true(FileAccess.file_exists("res://assets/sprites/player_%s.png" % pose), "Player pose sprite player_%s.png exists" % pose)
+
+	# 3. Multi-layered Foley & UI SFX registered
+	_assert_true(SfxSynth._streams.has(&"ui_hover") and SfxSynth._streams.has(&"ui_click") and SfxSynth._streams.has(&"skill_ready"), "SfxSynth registers ui_hover, ui_click & skill_ready")
+
+	# 4. Dual-layer Additive VFX Engine + Arena Post-FX + Kick Lunge + [H] HUD Overlay
+	var arena_scene := load("res://scenes/main/arena.tscn") as PackedScene
+	var arena := arena_scene.instantiate() as ArenaController
+	add_child(arena)
+	await get_tree().process_frame
+
+	_assert_true(arena._post_fx_mat != null, "ArenaController mounts full-screen PostFxLayer shader material")
+	_assert_true(CombatVfx._glow_canvas != null and CombatVfx._glow_canvas.material is CanvasItemMaterial and (CombatVfx._glow_canvas.material as CanvasItemMaterial).blend_mode == CanvasItemMaterial.BLEND_MODE_ADD, "CombatVfx glow layer uses BLEND_MODE_ADD")
+
+	CombatVfx.spawn_slash_arc(Vector2(400.0, 500.0), 1)
+	CombatVfx.spawn_lightning(Vector2(300.0, 500.0), Vector2(600.0, 480.0))
+	CombatVfx.spawn_dust_puff(Vector2(400.0, 634.0))
+	_assert_true(CombatVfx._slashes.size() >= 1 and CombatVfx._bolts.size() >= 1 and CombatVfx._dust.size() >= 1, "CombatVfx spawns additive slashes, lightning bolts & dust puffs")
+	CombatVfx._process(1.0)
+	_assert_true(CombatVfx._slashes.is_empty() and CombatVfx._bolts.is_empty(), "CombatVfx additive primitives decay cleanly")
+
+	var player := arena.get_node("Entities/Player") as PlayerController
+	player.facing = 1
+	player.velocity = Vector2.ZERO
+	player._perform_interrupt_kick()
+	_assert_true(player.velocity.x > 250.0, "Interrupt Kick applies forward kinetic lunge velocity")
+
+	var hud := arena._hud
+	_assert_true(not hud.help_overlay_open, "Immersive HUD starts with [H] help overlay closed")
+	hud.toggle_help_overlay()
+	_assert_true(hud.help_overlay_open, "toggle_help_overlay opens sleek [H] keybind cheat-sheet")
+	hud.toggle_help_overlay()
+	_assert_true(not hud.help_overlay_open, "toggle_help_overlay closes [H] keybind cheat-sheet")
+
+	arena.queue_free()
+	await get_tree().process_frame
+
 
 
 

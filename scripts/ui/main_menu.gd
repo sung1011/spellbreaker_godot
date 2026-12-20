@@ -40,6 +40,8 @@ var _affix_btn_rect: Rect2 = Rect2(552.0, 22.0, 336.0, 36.0)
 var _fullscreen_btn_rect: Rect2 = Rect2(900.0, 22.0, 102.0, 36.0)
 var _pulse: float = 0.0
 var _embers: Array[Dictionary] = []
+var _card_hover: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+var _last_hover_idx: int = -1
 
 
 func _ready() -> void:
@@ -69,7 +71,7 @@ func _load_portraits() -> void:
 
 func _init_embers() -> void:
 	_embers.clear()
-	for i in range(36):
+	for i in range(42):
 		_embers.append({
 			"pos": Vector2(randf_range(20.0, 1260.0), randf_range(20.0, 700.0)),
 			"vy": randf_range(-26.0, -9.0),
@@ -111,6 +113,16 @@ func _process(delta: float) -> void:
 			p.y = 716.0
 			p.x = randf_range(20.0, 1260.0)
 		e["pos"] = p
+	var mpos := get_local_mouse_position()
+	var hov_now := -1
+	for i in range(mini(_card_rects.size(), _card_hover.size())):
+		var is_h := _card_rects[i].has_point(mpos)
+		if is_h:
+			hov_now = i
+		_card_hover[i] = move_toward(_card_hover[i], 1.0 if is_h else 0.0, delta * 8.0)
+	if hov_now != _last_hover_idx and hov_now >= 0:
+		SfxSynth.play(&"ui_hover", 0.03, -7.0)
+	_last_hover_idx = hov_now
 	queue_redraw()
 
 
@@ -297,7 +309,7 @@ func _draw() -> void:
 	draw_line(Vector2(56.0, 78.0), Vector2(1224.0, 78.0), Color(1.0, 0.84, 0.36, 0.45), 1.5)
 	draw_line(Vector2(56.0, 78.0), Vector2(460.0, 78.0), Color(0.28, 0.90, 1.0, 0.85), 2.5)
 
-	var title_txt := "PROJECT SPELLBREAKER  //  断法者 v1.0"
+	var title_txt := "PROJECT SPELLBREAKER  //  断法者 v1.1"
 	draw_string(font, Vector2(58.0, 44.0), title_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(0.02, 0.03, 0.06, 0.9))
 	draw_string(font, Vector2(56.0, 42.0), title_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(1.0, 0.90, 0.38))
 	draw_string(font, Vector2(56.0, 66.0), "2D 横版跑轰 × MMO 团本试炼场  ·  5 大 Boss · 2 槽圣物 · 大秘境词缀 · 死亡复盘", HORIZONTAL_ALIGNMENT_LEFT, -1, 11.8, Color(0.76, 0.86, 0.98))
@@ -358,20 +370,24 @@ func _draw() -> void:
 		draw_string(font, rect.position + Vector2(12.0, 23.0), title_r, HORIZONTAL_ALIGNMENT_LEFT, 245.0, 11.8, col)
 		draw_string(font, rect.position + Vector2(258.0, 23.0), desc_r, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 270.0, 11.0, Color(0.86, 0.92, 0.98))
 
-	# 4+3 Data-Driven Encounter Cards WITH Framed Boss Portraits!
+	# 4+3 Data-Driven Encounter Cards WITH Framed Boss Portraits & Smooth Hover Lift!
 	var is_mythic := CombatStats.difficulty_tier == DifficultyConfig.Tier.MYTHIC
 	for i in range(mini(encounters.size(), _card_rects.size())):
 		var cfg: EncounterConfig = encounters[i]
-		var rect: Rect2 = _card_rects[i]
+		var hov_t: float = _card_hover[i] if i < _card_hover.size() else 0.0
+		var rect: Rect2 = Rect2(_card_rects[i].position + Vector2(0.0, -3.5 * hov_t), _card_rects[i].size)
 		var selected := (selected_encounter_idx == i)
-		var hovered := rect.has_point(mpos)
+		var hovered := hov_t > 0.05
 		var accent := cfg.accent_color
 		var rec := SaveManager.get_record(cfg.encounter_key, CombatStats.difficulty_tier)
 
-		var card_bg := Color(0.07, 0.10, 0.18, 0.92) if selected else Color(0.045, 0.065, 0.12, 0.86 if not hovered else 0.92)
-		_draw_bevel_panel(rect, card_bg, accent if selected else (accent.darkened(0.35) if hovered else Color(0.26, 0.34, 0.50, 0.78)), 2.6 if selected else 1.4, selected)
+		var card_bg := Color(0.075, 0.11, 0.19, 0.94) if selected else Color(0.045, 0.065, 0.12, lerpf(0.86, 0.94, hov_t))
+		var b_col := accent if selected else Color(0.26, 0.34, 0.50, 0.78).lerp(accent.darkened(0.2), hov_t)
+		_draw_bevel_panel(rect, card_bg, b_col, 2.6 if selected else lerpf(1.4, 2.0, hov_t), selected or hovered)
 		if selected:
-			draw_rect(rect, Color(accent.r, accent.g, accent.b, 0.08))
+			var sel_pulse := 0.07 + 0.04 * (0.5 + 0.5 * sin(_pulse))
+			draw_rect(rect, Color(accent.r, accent.g, accent.b, sel_pulse))
+			draw_rect(rect.grow(2.5), Color(accent.r, accent.g, accent.b, 0.22 + 0.16 * (0.5 + 0.5 * sin(_pulse))), false, 1.5)
 
 		# Framed Boss Portrait sized cleanly for both narrow (280px) & wide (376px) cards
 		var p_sz := 66.0 if rect.size.x < 320.0 else 86.0

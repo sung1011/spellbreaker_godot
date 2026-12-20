@@ -77,14 +77,21 @@ const COMBAT_FX_SHADER := preload("res://assets/shaders/sprite_combat_fx.gdshade
 const TEX_IDLE := preload("res://assets/sprites/player_idle.png")
 const TEX_RUN1 := preload("res://assets/sprites/player_run1.png")
 const TEX_RUN2 := preload("res://assets/sprites/player_run2.png")
+const TEX_RUN3 := preload("res://assets/sprites/player_run3.png")
+const TEX_RUN4 := preload("res://assets/sprites/player_run4.png")
 const TEX_JUMP := preload("res://assets/sprites/player_jump.png")
+const TEX_FALL := preload("res://assets/sprites/player_fall.png")
 const TEX_DASH := preload("res://assets/sprites/player_dash.png")
+const TEX_KICK := preload("res://assets/sprites/player_kick.png")
+const TEX_CAST := preload("res://assets/sprites/player_cast.png")
 
 var _sprite: Sprite2D = null
 var _sprite_mat: ShaderMaterial = null
 var _anim_clock: float = 0.0
 var _was_on_floor: bool = true
 var _squash_scale: Vector2 = Vector2.ONE
+var _recoil_offset: Vector2 = Vector2.ZERO
+var _step_dust_timer: float = 0.0
 var _scarf_points: Array[Vector2] = []
 
 var _active_kick_cd_max: float = KICK_COOLDOWN
@@ -350,6 +357,16 @@ func _handle_aim_and_movement(delta: float) -> void:
 		_jump_buffer_timer = maxf(0.0, _jump_buffer_timer - delta)
 
 	if _charge_timer > 0.0:
+		# Dash-Jump momentum carry: jumping during dash launches smoothly with wind streaks!
+		if _jump_buffer_timer > 0.0 and (_coyote_timer > 0.0 or _jumps_left > 0):
+			_charge_timer = 0.0
+			_jump_buffer_timer = 0.0
+			velocity.y = JUMP_VELOCITY * 0.96
+			velocity.x = _charge_dir * MOVE_SPEED * 1.45
+			_jumps_left = maxi(0, _jumps_left - 1)
+			_squash_scale = Vector2(0.84, 1.22)
+			CombatVfx.spawn_streaks(global_position + Vector2(0.0, 14.0), Vector2(-_charge_dir, 0.25), 0.45, Color(0.32, 0.94, 1.0), 8, 120.0, 320.0, 3.6, 0.24)
+			return
 		velocity = Vector2(_charge_dir * CHARGE_SPEED, 0.0)
 		return
 
@@ -364,15 +381,25 @@ func _handle_aim_and_movement(delta: float) -> void:
 			_coyote_timer = 0.0
 			_jump_buffer_timer = 0.0
 			_jumps_left = 1
+			CombatVfx.spawn_dust_puff(global_position + Vector2(0.0, 22.0), Color(0.64, 0.78, 0.96, 0.45), 6, 85.0)
 		elif _jumps_left > 0:
 			velocity.y = DOUBLE_JUMP_VELOCITY
 			_jump_buffer_timer = 0.0
 			_jumps_left -= 1
+			_squash_scale = Vector2(0.86, 1.18)
+			CombatVfx.spawn_ring(global_position + Vector2(0.0, 18.0), Color(0.32, 0.92, 1.0), 8.0, 42.0, 0.22, 3.2)
 
 	if Input.is_action_just_released("jump") and velocity.y < -120.0:
 		velocity.y *= 0.48
 
-	var grav_scale := 0.55 if (cast_bar.is_casting and velocity.y > 0.0) else 1.0
+	# Apex hang-time for crisp platforming precision + fast-fall when holding down in air
+	var grav_scale := 1.0
+	if cast_bar.is_casting and velocity.y > 0.0:
+		grav_scale = 0.55
+	elif not is_on_floor() and absf(velocity.y) < 95.0:
+		grav_scale = 0.68
+	elif not is_on_floor() and velocity.y > 40.0 and Input.is_action_pressed("move_down"):
+		grav_scale = 1.48
 	velocity.y = minf(MAX_FALL_SPEED, velocity.y + GRAVITY * grav_scale * delta)
 
 
@@ -394,11 +421,14 @@ func _handle_actions() -> void:
 		_charge_dir = (1.0 if dir > 0.0 else -1.0) if absf(dir) > 0.1 else float(facing)
 		facing = int(_charge_dir)
 		_charge_timer = CHARGE_DURATION
-		_squash_scale = Vector2(1.26, 0.78)
+		_squash_scale = Vector2(1.28, 0.76)
+		CombatFeel.camera_kick(Vector2(_charge_dir * 4.5, 0.0))
+		CombatVfx.spawn_streaks(global_position, Vector2(-_charge_dir, 0.0), 0.5, Color(0.28, 0.94, 1.0), 10, 160.0, 420.0, 4.2, 0.24)
+		CombatVfx.spawn_dust_puff(global_position + Vector2(0.0, 20.0), Color(0.55, 0.76, 0.96, 0.45), 6, 110.0)
 		SfxSynth.play(&"charge", 0.04)
 		return
 
-	# 2. Interrupt Kick (fast, reactive)
+	# 2. Interrupt Kick (fast, reactive, with crisp forward lunge)
 	if _kick_buffer_timer > 0.0 and _kick_cd <= 0.0:
 		_kick_buffer_timer = 0.0
 		if cast_bar.is_casting:
@@ -418,24 +448,31 @@ func _handle_actions() -> void:
 
 func _fire_primary_shot() -> void:
 	_shoot_timer = _active_shoot_interval
-	_muzzle_flash_timer = 0.06
+	_muzzle_flash_timer = 0.065
+	_recoil_offset = (-aim_dir * 3.2).limit_length(3.5)
 	var relic_eff := CombatStats.get_relic_effects()
 	var hp_bonus := (1.0 + float(relic_eff["high_hp_weapon_bonus"])) if health.get_ratio() >= 0.75 else 1.0
 	var dmg := 12.0 * _active_bullet_dmg_mult * hp_bonus * status.damage_buff_multiplier
-	var atk := CombatAttack.make(dmg, self, 2.5, false, 0.0, aim_dir * 40.0, &"player_shot")
+	var atk := CombatAttack.make(dmg, self, 2.5, false, 0.0, aim_dir * 45.0, &"player_shot")
 	var bullet := ProjectileBullet.new()
-	var muzzle := global_position + aim_dir * 22.0 + Vector2(0.0, -4.0)
-	var col := Color(1.0, 0.88, 0.35) if status.damage_buff_remaining > 0.0 else Color(0.28, 0.92, 1.0)
-	bullet.configure(muzzle, aim_dir, 820.0, atk, true, col, 5.5, 1.4)
+	var muzzle := global_position + aim_dir * 24.0 + Vector2(0.0, -4.0)
+	var col := Color(1.0, 0.88, 0.35) if status.damage_buff_remaining > 0.0 else Color(0.28, 0.94, 1.0)
+	bullet.configure(muzzle, aim_dir, 840.0, atk, true, col, 5.5, 1.4)
 	get_parent().add_child(bullet)
+	CombatVfx.spawn_streaks(muzzle, aim_dir, 0.55, col, 3, 95.0, 220.0, 2.4, 0.12)
 	SfxSynth.play(&"shoot", 0.08, -4.0)
 
 
 func _perform_interrupt_kick() -> void:
 	_kick_cd = _active_kick_cd_max
-	_kick_visual_timer = KICK_ACTIVE_TIME
+	_kick_visual_timer = KICK_ACTIVE_TIME + 0.06
 	_kick_interrupted_cast = false
 	kick_hitbox.scale.x = float(facing)
+	# Tactile forward lunge + additive crescent blade wave
+	velocity.x = float(facing) * maxf(absf(velocity.x), 210.0) + float(facing) * 145.0
+	_squash_scale = Vector2(1.24, 0.82)
+	CombatFeel.camera_kick(Vector2(float(facing) * 5.5, 0.0))
+	CombatVfx.spawn_slash_arc(global_position + Vector2(float(facing) * 32.0, -4.0), facing, Color(1.0, 0.88, 0.28), Color(0.28, 0.96, 1.0), 58.0, 0.20)
 	var dmg := 18.0 * status.damage_buff_multiplier
 	var atk := CombatAttack.make(dmg, self, 12.0, true, 0.0, Vector2(float(facing) * 180.0, -60.0), &"interrupt_kick")
 	kick_hitbox.arm(atk)
@@ -451,7 +488,6 @@ func _on_spell_cast_completed(_spell: SpellData) -> void:
 	var stagger_val := _active_shockwave_stagger * float(relic_eff["shockwave_stagger_mult"])
 	var atk := CombatAttack.make(dmg, self, stagger_val, true, _active_stun_duration, Vector2(float(facing) * 120.0, -80.0), &"arcane_shockwave")
 
-	# Direct AoE check against all enemy hurtboxes within radius (instant crisp shockwave)
 	var radius := _active_shockwave_radius
 	for enemy in get_tree().get_nodes_in_group("enemies"):
 		if not is_instance_valid(enemy):
@@ -461,9 +497,12 @@ func _on_spell_cast_completed(_spell: SpellData) -> void:
 			if enemy_hurtbox != null:
 				enemy_hurtbox.receive_hit(atk)
 
-	SfxSynth.play(&"stun", 0.04, 2.0)
-	CombatFeel.hitstop(0.055, 0.08)
-	CombatFeel.shake(8.0, 0.22)
+	CombatVfx.spawn_shockwave(_shockwave_ring_pos, radius, Color(0.76, 0.44, 1.0))
+	SfxSynth.play(&"stun", 0.04, 2.2)
+	CombatFeel.hitstop(0.06, 0.07)
+	CombatFeel.shake(9.0, 0.24)
+	CombatFeel.camera_kick(Vector2(float(facing) * 6.5, -2.5))
+	CombatFeel.chroma_pulse(0.011, 0.22)
 
 
 func _trigger_charge_landing_blast() -> void:
@@ -481,9 +520,10 @@ func _trigger_charge_landing_blast() -> void:
 			if hb != null:
 				hb.receive_hit(atk)
 				hit_any = true
-	CombatVfx.spawn_hit_sparks(global_position, Color(0.24, 0.90, 1.0))
+	CombatVfx.spawn_ring(global_position, Color(0.26, 0.94, 1.0), 14.0, 148.0, 0.28, 4.5)
+	CombatVfx.spawn_burst(global_position, Color(0.24, 0.90, 1.0), 12, 120.0, 320.0, 4.2, 0.28, 120.0)
 	if hit_any:
-		CombatFeel.spawn_text(global_position + Vector2(0.0, -48.0), "残影爆破!", Color(0.28, 0.92, 1.0), 1.05)
+		CombatFeel.spawn_text(global_position + Vector2(0.0, -48.0), "残影爆破!", Color(0.28, 0.92, 1.0), 1.08)
 
 
 func _on_interrupt_succeeded(target: Node2D, _spell_name: String) -> void:
@@ -497,7 +537,9 @@ func _on_interrupt_succeeded(target: Node2D, _spell_name: String) -> void:
 		_spell_cd = maxf(0.0, _spell_cd - cdr)
 		CombatFeel.spawn_text(global_position + Vector2(0.0, -96.0), "时序回流 -%.1fs 击晕CD" % cdr, Color(1.0, 0.88, 0.34), 0.98)
 	Input.start_joy_vibration(0, 0.35, 0.65, 0.16)
-	CombatFeel.spawn_text(global_position + Vector2(0.0, -62.0), "冲锋充能 +1! +25% 伤害", Color(0.35, 1.0, 0.72), 1.05)
+	var is_last_sec := target != null and is_instance_valid(target) and (target is EnemyBase) and (target as EnemyBase).cast_bar.last_interrupt_was_last_second
+	if not is_last_sec:
+		CombatFeel.spawn_text(global_position + Vector2(0.0, -64.0), "冲锋充能 +1! +25% 伤害", Color(0.35, 1.0, 0.72), 1.05)
 
 	# Breaker Talent Perk: Chain Lightning zaps nearby enemies on every interrupt!
 	if _interrupt_lightning_enabled and target != null and is_instance_valid(target):
@@ -515,6 +557,7 @@ func _trigger_interrupt_chain_lightning(origin_target: Node2D) -> void:
 			var hb := e2d.get_node_or_null("HurtboxComponent") as HurtboxComponent
 			if hb != null:
 				hb.receive_hit(zap_atk)
+				CombatVfx.spawn_lightning(global_position + Vector2(0.0, -10.0), e2d.global_position, Color(1.0, 0.94, 0.38), 0.26, 1)
 				_lightning_arcs.append({"from": global_position, "to": e2d.global_position, "timer": 0.24})
 				zapped += 1
 	if zapped > 0:
@@ -529,7 +572,7 @@ func _on_last_second_interrupt(_target: Node2D, _spell_name: String) -> void:
 		health.heal(heal_amt)
 		GameEvents.player_damaged.emit(health.current_hp, health.max_hp)
 		CombatFeel.spawn_text(global_position + Vector2(0.0, -104.0), "压哨虹吸 +%d HP!" % int(heal_amt), Color(0.35, 1.0, 0.72), 1.1)
-	CombatFeel.spawn_text(global_position + Vector2(0.0, -82.0), "压哨断法! +35% 伤害", Color(1.0, 0.92, 0.32), 1.2)
+	CombatFeel.spawn_text(global_position + Vector2(0.0, -82.0), "压哨断法! +35% 伤害", Color(1.0, 0.92, 0.32), 1.25)
 
 
 func _on_raid_mechanic_completed(_kind: StringName) -> void:
@@ -552,18 +595,22 @@ func _on_hit_received(attack: CombatAttack) -> void:
 		cast_bar.force_cancel()
 	_hurt_iframe_timer = 0.75
 	velocity += attack.knockback
-	SfxSynth.play(&"player_hurt", 0.05, 1.5)
-	CombatFeel.hitstop(0.05, 0.08)
-	CombatFeel.shake(9.0, 0.24)
+	SfxSynth.play(&"player_hurt", 0.05, 1.8)
+	CombatFeel.hitstop(0.055, 0.07)
+	CombatFeel.shake(10.0, 0.26)
+	CombatFeel.chroma_pulse(0.015, 0.26)
+	CombatFeel.screen_flash(Color(1.0, 0.16, 0.26, 0.22), 0.20)
+	CombatVfx.spawn_impact_flare(global_position, Color(1.0, 0.28, 0.38), Vector2.UP, 1.2)
 	Input.start_joy_vibration(0, 0.5, 0.8, 0.20)
-	CombatFeel.spawn_text(global_position + Vector2(0.0, -34.0), "-%d" % int(roundf(dealt)), Color(1.0, 0.32, 0.42), 1.1)
+	CombatFeel.spawn_text(global_position + Vector2(0.0, -34.0), "-%d" % int(roundf(dealt)), Color(1.0, 0.32, 0.42), 1.18)
 	GameEvents.player_damaged.emit(health.current_hp, health.max_hp)
 
 
 func _on_died() -> void:
 	cast_bar.force_cancel()
 	kick_hitbox.disarm()
-	CombatFeel.shake(12.0, 0.35)
+	CombatFeel.shake(13.0, 0.38)
+	CombatFeel.chroma_pulse(0.020, 0.36)
 	GameEvents.player_died.emit()
 
 
@@ -585,43 +632,69 @@ func _apply_soft_enemy_separation(delta: float) -> void:
 
 func _update_player_visuals(delta: float) -> void:
 	_anim_clock += delta
+	_recoil_offset = _recoil_offset.lerp(Vector2.ZERO, minf(1.0, delta * 26.0))
 	var on_floor := is_on_floor()
 	if on_floor and not _was_on_floor:
-		_squash_scale = Vector2(1.22, 0.80)
-		CombatVfx.spawn_burst(global_position + Vector2(0.0, 22.0), Color(0.65, 0.78, 0.95, 0.7), 6, 45.0, 120.0, 3.5, 0.24, 180.0)
+		_squash_scale = Vector2(1.24, 0.78)
+		CombatVfx.spawn_dust_puff(global_position + Vector2(0.0, 22.0), Color(0.64, 0.78, 0.96, 0.52), 7, 115.0)
 	elif not on_floor and _was_on_floor and velocity.y < -150.0:
 		_squash_scale = Vector2(0.84, 1.20)
 	_was_on_floor = on_floor
-	_squash_scale = _squash_scale.lerp(Vector2.ONE, minf(1.0, delta * 14.0))
+	_squash_scale = _squash_scale.lerp(Vector2.ONE, minf(1.0, delta * 15.0))
+
+	# Footstep stone dust puffs when sprinting
+	if on_floor and absf(velocity.x) > 140.0 and _charge_timer <= 0.0:
+		_step_dust_timer -= delta
+		if _step_dust_timer <= 0.0:
+			_step_dust_timer = 0.22
+			CombatVfx.spawn_dust_puff(global_position + Vector2(-float(facing) * 8.0, 22.0), Color(0.56, 0.68, 0.86, 0.36), 3, 45.0)
+	else:
+		_step_dust_timer = 0.04
 
 	if _sprite != null:
 		_sprite.flip_h = facing < 0
 		var target_tex: Texture2D = TEX_IDLE
 		if _charge_timer > 0.0:
 			target_tex = TEX_DASH
+		elif _kick_visual_timer > 0.0:
+			target_tex = TEX_KICK
+		elif cast_bar.is_casting:
+			target_tex = TEX_CAST
 		elif not on_floor:
-			target_tex = TEX_JUMP
+			target_tex = TEX_JUMP if velocity.y < 40.0 else TEX_FALL
 		elif absf(velocity.x) > 35.0:
-			target_tex = TEX_RUN1 if int(_anim_clock * 11.0) % 2 == 0 else TEX_RUN2
+			var run_frames: Array[Texture2D] = [TEX_RUN1, TEX_RUN2, TEX_RUN3, TEX_RUN4]
+			target_tex = run_frames[int(_anim_clock * 12.0) % 4]
 		_sprite.texture = target_tex
 
-		var breath := sin(_anim_clock * 4.2) * 0.02 if (on_floor and absf(velocity.x) < 20.0) else 0.0
-		_sprite.scale = Vector2(0.70 * _squash_scale.x * (1.0 + breath), 0.70 * _squash_scale.y * (1.0 - breath))
-		_sprite.visible = not (_hurt_iframe_timer > 0.0 and int(Time.get_ticks_msec() / 60) % 2 == 0)
+		var breath := sin(_anim_clock * 4.2) * 0.022 if (on_floor and absf(velocity.x) < 20.0) else 0.0
+		_sprite.scale = Vector2(0.66 * _squash_scale.x * (1.0 + breath), 0.66 * _squash_scale.y * (1.0 - breath))
+		_sprite.position = Vector2(0.0, -5.0) + _recoil_offset
+		_sprite.visible = true
 
 		if _sprite_mat != null:
-			_sprite_mat.set_shader_parameter("hit_flash", 0.85 if _hurt_iframe_timer > 0.65 else 0.0)
+			var iframe_alpha := 0.48 if (_hurt_iframe_timer > 0.0 and int(Time.get_ticks_msec() / 65) % 2 == 0) else 1.0
+			_sprite_mat.set_shader_parameter("warp_alpha", iframe_alpha)
+			_sprite_mat.set_shader_parameter("hit_flash", 0.88 if _hurt_iframe_timer > 0.65 else 0.0)
 			if status.damage_buff_remaining > 0.0:
 				_sprite_mat.set_shader_parameter("rim_color", Color(1.0, 0.86, 0.28, 1.0))
 				_sprite_mat.set_shader_parameter("rim_strength", 0.95)
+				_sprite_mat.set_shader_parameter("inner_glow", 0.45)
 			elif _charge_timer > 0.0:
 				_sprite_mat.set_shader_parameter("rim_color", Color(0.28, 0.94, 1.0, 1.0))
 				_sprite_mat.set_shader_parameter("rim_strength", 1.0)
+				_sprite_mat.set_shader_parameter("inner_glow", 0.55)
+			elif _kick_visual_timer > 0.0:
+				_sprite_mat.set_shader_parameter("rim_color", Color(1.0, 0.88, 0.30, 1.0))
+				_sprite_mat.set_shader_parameter("rim_strength", 0.95)
+				_sprite_mat.set_shader_parameter("inner_glow", 0.35)
 			elif cast_bar.is_casting:
 				_sprite_mat.set_shader_parameter("rim_color", Color(0.74, 0.44, 1.0, 1.0))
-				_sprite_mat.set_shader_parameter("rim_strength", 0.9)
+				_sprite_mat.set_shader_parameter("rim_strength", 0.92)
+				_sprite_mat.set_shader_parameter("inner_glow", 0.50)
 			else:
 				_sprite_mat.set_shader_parameter("rim_strength", 0.0)
+				_sprite_mat.set_shader_parameter("inner_glow", 0.0)
 
 	# Flowing cyan energy scarf physics chain
 	if _scarf_points.size() >= 6:
@@ -629,94 +702,79 @@ func _update_player_visuals(delta: float) -> void:
 		_scarf_points[0] = anchor
 		for i in range(1, _scarf_points.size()):
 			var prev: Vector2 = _scarf_points[i - 1]
-			var wind := Vector2(-float(facing) * 14.0, sin(_anim_clock * 8.0 + float(i) * 0.8) * 3.5 + 1.5)
+			var spd_boost := clampf(absf(velocity.x) / 360.0, 0.8, 1.75)
+			var wind := Vector2(-float(facing) * 14.5 * spd_boost, sin(_anim_clock * 9.0 + float(i) * 0.85) * 3.8 + 1.4)
 			var target: Vector2 = prev + wind * 0.62
-			_scarf_points[i] = _scarf_points[i].lerp(target, minf(1.0, delta * 24.0))
+			_scarf_points[i] = _scarf_points[i].lerp(target, minf(1.0, delta * 25.0))
 			var seg := _scarf_points[i] - prev
-			if seg.length() > 11.0:
-				_scarf_points[i] = prev + seg.normalized() * 11.0
+			if seg.length() > 11.5:
+				_scarf_points[i] = prev + seg.normalized() * 11.5
 
 
 func _draw() -> void:
 	# Soft ground contact shadow
 	if is_on_floor():
 		draw_set_transform(Vector2(0.0, 23.0), 0.0, Vector2(1.0, 0.28))
-		draw_circle(Vector2.ZERO, 20.0, Color(0.02, 0.03, 0.07, 0.56))
+		draw_circle(Vector2.ZERO, 21.0, Color(0.02, 0.03, 0.07, 0.58))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# Subtle diegetic aim direction chevron arc near player (clear in both 8-way & 360 mouse aim)
+	if not health.is_dead:
+		var aim_ang := aim_dir.angle()
+		var aim_col := Color(1.0, 0.88, 0.34, 0.55) if status.damage_buff_remaining > 0.0 else Color(0.32, 0.92, 1.0, 0.42)
+		draw_arc(Vector2(0.0, -4.0), 35.0, aim_ang - 0.24, aim_ang + 0.24, 10, aim_col, 2.2)
+		var tip := Vector2(0.0, -4.0) + aim_dir * 40.0
+		draw_circle(tip, 2.4, Color(aim_col.r, aim_col.g, aim_col.b, 0.78))
 
 	# Translucent Sprite-Silhouette Dash Afterimages
 	for ghost in _afterimages:
 		var offset: Vector2 = ghost["pos"] - global_position
 		var a: float = ghost["alpha"]
-		var draw_w := 78.0
-		var rect := Rect2(offset + Vector2(-draw_w * 0.5, -draw_w * 0.5 - 4.0), Vector2(draw_w, draw_w))
+		var draw_w := 80.0
+		var rect := Rect2(offset + Vector2(-draw_w * 0.5, -draw_w * 0.5 - 5.0), Vector2(draw_w, draw_w))
 		if facing < 0:
-			rect = Rect2(offset + Vector2(draw_w * 0.5, -draw_w * 0.5 - 4.0), Vector2(-draw_w, draw_w))
-		draw_texture_rect(TEX_DASH, rect, false, Color(0.24, 0.92, 1.0, a * 0.55))
+			rect = Rect2(offset + Vector2(draw_w * 0.5, -draw_w * 0.5 - 5.0), Vector2(-draw_w, draw_w))
+		draw_texture_rect(TEX_DASH, rect, false, Color(0.24, 0.92, 1.0, a * 0.58))
 
-	# Flowing glowing cyan scarf behind knight
+	# Flowing glowing cyan/gold scarf behind knight
 	if _scarf_points.size() >= 2 and not health.is_dead:
-		var scarf_col := Color(1.0, 0.86, 0.28, 0.9) if status.damage_buff_remaining > 0.0 else Color(0.24, 0.88, 1.0, 0.9)
+		var scarf_col := Color(1.0, 0.88, 0.28, 0.92) if status.damage_buff_remaining > 0.0 else Color(0.26, 0.92, 1.0, 0.92)
 		for i in range(_scarf_points.size() - 1):
 			var p1: Vector2 = _scarf_points[i] - global_position
 			var p2: Vector2 = _scarf_points[i + 1] - global_position
-			var w := lerpf(6.5, 1.8, float(i) / float(_scarf_points.size() - 1))
-			draw_line(p1, p2, Color(scarf_col.r, scarf_col.g, scarf_col.b, 0.35), w + 4.0, true)
+			var w := lerpf(6.8, 1.8, float(i) / float(_scarf_points.size() - 1))
+			draw_line(p1, p2, Color(scarf_col.r, scarf_col.g, scarf_col.b, 0.36), w + 5.0, true)
 			draw_line(p1, p2, scarf_col, w, true)
-
-	# Breaker Chain Lightning arcs
-	for arc in _lightning_arcs:
-		var from_pt: Vector2 = arc["from"] - global_position
-		var to_pt: Vector2 = arc["to"] - global_position
-		var alpha: float = clampf(float(arc["timer"]) / 0.24, 0.0, 1.0)
-		var mid := (from_pt + to_pt) * 0.5 + Vector2(0.0, -24.0)
-		draw_line(from_pt, mid, Color(1.0, 0.94, 0.42, alpha), 5.0, true)
-		draw_line(mid, to_pt, Color(0.35, 0.95, 1.0, alpha), 5.0, true)
-		draw_line(from_pt, mid, Color(1.0, 1.0, 1.0, alpha), 2.0, true)
-		draw_line(mid, to_pt, Color(1.0, 1.0, 1.0, alpha), 2.0, true)
-
-	# Expanding Arcane Shockwave ring
-	if _shockwave_ring_timer > 0.0:
-		var t := 1.0 - (_shockwave_ring_timer / 0.35)
-		var ring_offset := _shockwave_ring_pos - global_position
-		var r := lerpf(24.0, _active_shockwave_radius, t)
-		var alpha := clampf(1.0 - t, 0.0, 1.0)
-		draw_circle(ring_offset, r, Color(0.62, 0.34, 1.0, alpha * 0.18))
-		draw_arc(ring_offset, r, 0.0, TAU, 48, Color(0.82, 0.62, 1.0, alpha * 0.95), 5.0)
-		draw_arc(ring_offset, r * 0.85, 0.0, TAU, 36, Color(1.0, 1.0, 1.0, alpha * 0.75), 2.0)
+			draw_line(p1, p2, Color(1.0, 1.0, 1.0, 0.45), maxf(1.0, w * 0.35), true)
 
 	# Empowered interrupt aura
 	if status.damage_buff_remaining > 0.0:
-		draw_arc(Vector2(0.0, -4.0), 34.0, _anim_clock * 4.0, _anim_clock * 4.0 + PI * 1.5, 28, Color(1.0, 0.86, 0.25, 0.75), 2.5)
+		draw_arc(Vector2(0.0, -4.0), 36.0, _anim_clock * 4.5, _anim_clock * 4.5 + PI * 1.4, 28, Color(1.0, 0.86, 0.28, 0.78), 2.6)
 
-	# Casting magic circle beneath player
+	# Casting arcane glyph beneath player
 	if cast_bar.is_casting:
 		var p := cast_bar.get_progress()
-		var r := lerpf(42.0, 26.0, p)
-		draw_circle(Vector2(0.0, -2.0), r, Color(0.68, 0.36, 1.0, 0.12))
-		draw_arc(Vector2(0.0, -2.0), r, 0.0, TAU, 32, Color(0.76, 0.50, 1.0, 0.90), 2.5)
+		var r := lerpf(44.0, 26.0, p)
+		draw_circle(Vector2(0.0, -2.0), r, Color(0.68, 0.36, 1.0, 0.14))
+		draw_arc(Vector2(0.0, -2.0), r, 0.0, TAU, 36, Color(0.80, 0.54, 1.0, 0.92), 2.8)
+		draw_arc(Vector2(0.0, -2.0), r * 0.72, -_anim_clock * 5.0, -_anim_clock * 5.0 + PI * 1.3, 24, Color(1.0, 0.92, 0.55, 0.75), 1.8)
 
-	# Muzzle flare burst at arm-cannon tip
+	# Crisp cross-star muzzle flare at arm-cannon tip
 	if _muzzle_flash_timer > 0.0:
 		var gun_end := aim_dir * 26.0 + Vector2(0.0, -4.0)
-		draw_circle(gun_end, 13.0, Color(0.28, 0.92, 1.0, 0.45))
-		draw_circle(gun_end, 7.0, Color(1.0, 0.98, 0.78, 0.95))
-
-	# Interrupt Kick visual energy crescent wave
-	if _kick_visual_timer > 0.0:
-		var slash_center := Vector2(float(facing) * 44.0, -2.0)
-		var start_a := -0.95 if facing > 0 else PI - 0.95
-		var end_a := 0.95 if facing > 0 else PI + 0.95
-		draw_arc(slash_center, 52.0, start_a, end_a, 22, Color(1.0, 0.88, 0.28, 0.45), 14.0)
-		draw_arc(slash_center, 46.0, start_a, end_a, 22, Color(1.0, 0.92, 0.38, 0.95), 7.0)
-		draw_arc(slash_center, 38.0, start_a, end_a, 18, Color(0.35, 0.96, 1.0, 0.90), 4.0)
+		var m_col := Color(1.0, 0.88, 0.35) if status.damage_buff_remaining > 0.0 else Color(0.28, 0.94, 1.0)
+		var perp := Vector2(-aim_dir.y, aim_dir.x)
+		draw_circle(gun_end, 15.0, Color(m_col.r, m_col.g, m_col.b, 0.42))
+		draw_line(gun_end - aim_dir * 6.0, gun_end + aim_dir * 18.0, Color(1.0, 0.98, 0.85, 0.95), 4.5, true)
+		draw_line(gun_end - perp * 11.0, gun_end + perp * 11.0, Color(m_col.r, m_col.g, m_col.b, 0.88), 3.0, true)
+		draw_circle(gun_end, 6.5, Color(1.0, 0.99, 0.90, 0.98))
 
 	# Mini Phase Charge crystal pips beneath player
 	if charge_ability != null:
 		for i in range(charge_ability.max_charges):
 			var pip_x := (float(i) - float(charge_ability.max_charges - 1) * 0.5) * 14.0
 			var filled := i < charge_ability.current_charges
-			var col := Color(0.26, 0.92, 1.0) if filled else Color(0.24, 0.30, 0.42, 0.65)
+			var col := Color(0.28, 0.94, 1.0) if filled else Color(0.24, 0.30, 0.42, 0.65)
 			var pts := PackedVector2Array([
 				Vector2(pip_x, 28.0), Vector2(pip_x + 4.5, 32.5),
 				Vector2(pip_x, 37.0), Vector2(pip_x - 4.5, 32.5),

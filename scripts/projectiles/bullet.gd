@@ -15,6 +15,7 @@ var pierce_count: int = 0
 
 var _elapsed: float = 0.0
 var _hit_ids: Dictionary = {}
+var _trail: Array[Vector2] = []
 
 
 func configure(
@@ -51,11 +52,19 @@ func configure(
 
 
 func _ready() -> void:
+	z_index = 18
+	var add_mat := CanvasItemMaterial.new()
+	add_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	material = add_mat
+
 	var shape_node := CollisionShape2D.new()
 	var circle := CircleShape2D.new()
 	circle.radius = radius
 	shape_node.shape = circle
 	add_child(shape_node)
+
+	for i in range(6):
+		_trail.append(global_position)
 
 	area_entered.connect(_on_area_entered)
 	body_entered.connect(_on_body_entered)
@@ -76,7 +85,9 @@ func _physics_process(delta: float) -> void:
 		velocity = new_dir * speed
 
 	global_position += velocity * delta
-	rotation = velocity.angle()
+	_trail.push_front(global_position)
+	if _trail.size() > 7:
+		_trail.pop_back()
 	queue_redraw()
 
 
@@ -89,6 +100,7 @@ func _on_area_entered(area: Area2D) -> void:
 		return
 	_hit_ids[id] = true
 	if hurtbox.receive_hit(attack):
+		CombatVfx.spawn_impact_flare(global_position, color, velocity.normalized(), 0.95 if is_player_owned else 1.15)
 		if pierce_count > 0:
 			pierce_count -= 1
 		else:
@@ -96,12 +108,24 @@ func _on_area_entered(area: Area2D) -> void:
 
 
 func _on_body_entered(_body: Node2D) -> void:
+	CombatVfx.spawn_impact_flare(global_position, color, velocity.normalized(), 0.72)
 	queue_free()
 
 
 func _draw() -> void:
-	# Sleek glowing energy bolt with short motion tail
-	draw_line(Vector2(-radius * 2.4, 0.0), Vector2(0.0, 0.0), Color(color.r, color.g, color.b, 0.45), radius * 1.1)
-	draw_circle(Vector2.ZERO, radius * 1.25, Color(color.r, color.g, color.b, 0.35))
-	draw_circle(Vector2.ZERO, radius, color)
-	draw_circle(Vector2(radius * 0.2, 0.0), radius * 0.48, core_color)
+	# Smooth tapered additive plasma ribbon trail
+	if _trail.size() >= 2:
+		for i in range(_trail.size() - 1):
+			var frac := 1.0 - (float(i) / float(_trail.size() - 1))
+			var p1 := _trail[i] - global_position
+			var p2 := _trail[i + 1] - global_position
+			draw_line(p1, p2, Color(color.r, color.g, color.b, 0.34 * frac), radius * 2.1 * frac, true)
+			draw_line(p1, p2, Color(color.r, color.g, color.b, 0.85 * frac), radius * 1.1 * frac, true)
+			draw_line(p1, p2, Color(1.0, 1.0, 1.0, 0.65 * frac), radius * 0.45 * frac, true)
+
+	# Glowing plasma head with soft bloom halo & bright elongated core
+	var dir := velocity.normalized() if velocity.length_squared() > 1.0 else Vector2.RIGHT
+	draw_circle(Vector2.ZERO, radius * 2.1, Color(color.r, color.g, color.b, 0.24))
+	draw_circle(Vector2.ZERO, radius * 1.25, Color(color.r, color.g, color.b, 0.68))
+	draw_line(-dir * radius * 0.8, dir * radius * 0.9, core_color, radius * 0.85, true)
+	draw_circle(dir * radius * 0.25, radius * 0.52, core_color)

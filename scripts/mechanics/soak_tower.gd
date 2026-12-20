@@ -109,29 +109,44 @@ func _find_player() -> Node2D:
 func _draw() -> void:
 	var rem := maxf(0.0, duration - elapsed)
 	var ratio := clampf(elapsed / maxf(0.05, duration), 0.0, 1.0)
-	var col := Color(0.32, 1.0, 0.68) if _player_inside else Color(1.0, 0.76, 0.22)
+	var col := Color(0.32, 1.0, 0.72) if _player_inside else Color(1.0, 0.78, 0.24)
 	if rem < 1.2 and not _player_inside:
-		col = Color(1.0, 0.28, 0.36)
+		col = Color(1.0, 0.26, 0.38)
 
-	var pillar_h := 130.0
-	var pulse_w := soak_radius * (0.85 + 0.08 * sin(_pulse))
-	# Vertical translucent beam
-	draw_rect(Rect2(-pulse_w * 0.75, -pillar_h, pulse_w * 1.5, pillar_h), Color(col.r, col.g, col.b, 0.18))
-	draw_rect(Rect2(-soak_radius, -14.0, soak_radius * 2.0, 14.0), Color(col.r, col.g, col.b, 0.38))
-	draw_rect(Rect2(-soak_radius, -14.0, soak_radius * 2.0, 14.0), col, false, 2.5)
+	var pillar_h := 168.0
+	var pulse_w := soak_radius * (0.86 + 0.08 * sin(_pulse))
+	# Layered luminous gothic light pillar (outer halo + mid shaft + bright center core)
+	draw_rect(Rect2(-pulse_w * 0.95, -pillar_h, pulse_w * 1.9, pillar_h), Color(col.r, col.g, col.b, 0.09))
+	draw_rect(Rect2(-pulse_w * 0.62, -pillar_h, pulse_w * 1.24, pillar_h), Color(col.r, col.g, col.b, 0.18))
+	draw_rect(Rect2(-pulse_w * 0.16, -pillar_h, pulse_w * 0.32, pillar_h), Color(1.0, 0.98, 0.88, 0.24))
 
-	# Countdown shrinking inner bar (shows remaining time before explosion)
+	# Rising glowing energy motes inside the pillar
+	for k in range(5):
+		var cyc := fmod(_pulse * 0.22 + float(k) * 0.2, 1.0)
+		var mx := sin(_pulse * 0.9 + float(k) * 2.1) * (soak_radius * 0.55)
+		var my := -12.0 - cyc * (pillar_h - 24.0)
+		draw_circle(Vector2(mx, my), 3.6 * (1.0 - cyc * 0.5), Color(col.r, col.g, col.b, (1.0 - cyc) * 0.75))
+
+	# Perspective floor rune ring at pillar base
+	draw_set_transform(Vector2(0.0, -4.0), 0.0, Vector2(1.0, 0.28))
+	draw_circle(Vector2.ZERO, soak_radius, Color(col.r, col.g, col.b, 0.28))
+	draw_arc(Vector2.ZERO, soak_radius, 0.0, TAU, 36, col, 3.2)
+	draw_arc(Vector2.ZERO, soak_radius * 0.74, _pulse * 0.45, _pulse * 0.45 + PI * 1.35, 24, Color(1.0, 1.0, 1.0, 0.72), 2.0)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# Countdown bar hovering cleanly above pillar
 	var bar_w := soak_radius * 2.0
-	draw_rect(Rect2(-bar_w * 0.5, -pillar_h - 14.0, bar_w, 8.0), Color(0.06, 0.08, 0.14, 0.9))
+	draw_rect(Rect2(-bar_w * 0.5 - 1.5, -pillar_h - 15.5, bar_w + 3.0, 11.0), Color(0.04, 0.06, 0.12, 0.92))
 	draw_rect(Rect2(-bar_w * 0.5, -pillar_h - 14.0, bar_w * (1.0 - ratio), 8.0), col)
-	draw_rect(Rect2(-bar_w * 0.5, -pillar_h - 14.0, bar_w, 8.0), col.lightened(0.25), false, 1.5)
+	draw_rect(Rect2(-bar_w * 0.5, -pillar_h - 14.0, bar_w * (1.0 - ratio), 2.5), Color(1.0, 1.0, 1.0, 0.32))
+	draw_rect(Rect2(-bar_w * 0.5, -pillar_h - 14.0, bar_w, 8.0), col.lightened(0.28), false, 1.4)
 
-	# Soak capture progress bar when player is standing inside
 	if soak_progress > 0.0:
 		var cap := clampf(soak_progress / maxf(0.05, soak_hold_required), 0.0, 1.0)
-		draw_rect(Rect2(-bar_w * 0.5, -24.0, bar_w * cap, 6.0), Color(0.45, 1.0, 0.8))
+		draw_rect(Rect2(-bar_w * 0.5, -26.0, bar_w * cap, 6.0), Color(0.45, 1.0, 0.82))
 
 	var font := ThemeDB.fallback_font
 	if font != null:
 		var lbl := "踩圈 %.1fs" % rem if not _player_inside else "吸收中..."
-		draw_string(font, Vector2(-60.0, -pillar_h - 20.0), lbl, HORIZONTAL_ALIGNMENT_CENTER, 120.0, 12, col)
+		draw_string(font, Vector2(-60.0 + 1.0, -pillar_h - 21.0), lbl, HORIZONTAL_ALIGNMENT_CENTER, 120.0, 12, Color(0.02, 0.03, 0.06, 0.9))
+		draw_string(font, Vector2(-60.0, -pillar_h - 22.0), lbl, HORIZONTAL_ALIGNMENT_CENTER, 120.0, 12, col)

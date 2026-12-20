@@ -83,23 +83,21 @@ func _draw() -> void:
 
 	if _shatter_timer > 0.0:
 		var t := 1.0 - (_shatter_timer / _shatter_duration)
-		var alpha := clampf(1.0 - t * 1.15, 0.0, 1.0)
-		var sep := t * 22.0
-		var left_rect := Rect2(rect.position.x - sep, rect.position.y - t * 6.0, rect.size.x * 0.48, rect.size.y)
-		var right_rect := Rect2(rect.position.x + rect.size.x * 0.52 + sep, rect.position.y + t * 5.0, rect.size.x * 0.48, rect.size.y)
+		var alpha := clampf(1.0 - pow(t, 1.5), 0.0, 1.0)
 		var col := Color(_shatter_color.r, _shatter_color.g, _shatter_color.b, alpha)
-		draw_rect(left_rect, col)
-		draw_rect(right_rect, col)
+		# Multi-shard fractured cast bar pieces spinning outward
+		for k in range(5):
+			var frac := float(k) / 5.0
+			var seg_w := rect.size.x * 0.21
+			var base_x := rect.position.x + frac * rect.size.x
+			var dir_x := (float(k) - 2.0) * 16.0
+			var dir_y := -18.0 + absf(float(k) - 2.0) * 8.0 + t * 38.0
+			var shard := Rect2(base_x + dir_x * t, rect.position.y + dir_y * t, seg_w * (1.0 - t * 0.3), rect.size.y * (1.0 - t * 0.25))
+			draw_rect(shard, col)
+			draw_rect(shard, Color(1.0, 1.0, 1.0, alpha * 0.75), false, 1.2)
 		if font != null:
-			draw_string(
-				font,
-				Vector2(-74.0, -bar_size.y * 0.7 - t * 14.0),
-				_shatter_text,
-				HORIZONTAL_ALIGNMENT_CENTER,
-				148.0,
-				12,
-				col
-			)
+			draw_string(font, Vector2(-84.0 + 1.5, -bar_size.y * 0.85 - t * 18.0 + 1.5), _shatter_text, HORIZONTAL_ALIGNMENT_CENTER, 168.0, 12.5, Color(0.02, 0.03, 0.07, alpha * 0.9))
+			draw_string(font, Vector2(-84.0, -bar_size.y * 0.85 - t * 18.0), _shatter_text, HORIZONTAL_ALIGNMENT_CENTER, 168.0, 12.5, col)
 		return
 
 	if _active_spell == null:

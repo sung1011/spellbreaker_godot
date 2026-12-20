@@ -1,7 +1,9 @@
 extends Node
+## Multi-Layered Procedural Foley SFX Synthesizer (Project Spellbreaker v1.1)
+## Generates punchy transient + sub-bass + harmonic resonance WAV buffers in memory (zero external files, WebGL2 safe).
 
 const SAMPLE_RATE := 22050
-const POOL_SIZE := 10
+const POOL_SIZE := 14
 
 var muted: bool = false
 var _streams: Dictionary = {}
@@ -35,20 +37,195 @@ func play_pitched(sfx_name: StringName, base_pitch: float, pitch_jitter: float =
 
 
 func _build_default_sounds() -> void:
-	_streams[&"shoot"] = _make_sweep(0.075, 920.0, 290.0, 0.35, 0.05)
-	_streams[&"charge"] = _make_sweep(0.16, 220.0, 740.0, 0.45, 0.22)
-	_streams[&"kick"] = _make_sweep(0.09, 440.0, 140.0, 0.45, 0.3)
+	_streams[&"shoot"] = _make_plasma_shot()
+	_streams[&"charge"] = _make_dash_whoosh()
+	_streams[&"kick"] = _make_kick_slash()
 	_streams[&"interrupt"] = _make_interrupt_shatter()
-	_streams[&"last_second_interrupt"] = _make_chime(0.42, 880.0, 1760.0, 0.52)
-	_streams[&"cast_interruptible"] = _make_chime(0.24, 587.33, 880.0, 0.35)
-	_streams[&"cast_uninterruptible"] = _make_sweep(0.28, 175.0, 110.0, 0.48, 0.15)
-	_streams[&"stun"] = _make_sweep(0.26, 520.0, 95.0, 0.55, 0.25)
-	_streams[&"stagger_break"] = _make_chime(0.42, 330.0, 990.0, 0.55)
-	_streams[&"hit"] = _make_sweep(0.055, 280.0, 120.0, 0.3, 0.28)
-	_streams[&"player_hurt"] = _make_sweep(0.22, 190.0, 65.0, 0.6, 0.35)
-	_streams[&"laser"] = _make_sweep(0.32, 320.0, 260.0, 0.4, 0.18)
-	_streams[&"boss_defeat"] = _make_chime(0.6, 440.0, 1320.0, 0.55)
+	_streams[&"last_second_interrupt"] = _make_last_sec_bell()
+	_streams[&"cast_interruptible"] = _make_chime(0.24, 587.33, 880.0, 0.36)
+	_streams[&"cast_uninterruptible"] = _make_heavy_warning()
+	_streams[&"stun"] = _make_shockwave_boom()
+	_streams[&"stagger_break"] = _make_stagger_shatter()
+	_streams[&"hit"] = _make_hit_confirm()
+	_streams[&"player_hurt"] = _make_player_hurt()
+	_streams[&"laser"] = _make_sweep(0.32, 340.0, 220.0, 0.45, 0.22)
+	_streams[&"boss_defeat"] = _make_chime(0.62, 440.0, 1320.0, 0.56)
 	_streams[&"boss_finisher"] = _make_boss_finisher()
+	_streams[&"ui_hover"] = _make_ui_tick(0.032, 1180.0, 0.22)
+	_streams[&"ui_click"] = _make_ui_tick(0.065, 840.0, 0.34)
+	_streams[&"skill_ready"] = _make_chime(0.16, 1046.5, 1567.98, 0.24)
+
+
+func _make_plasma_shot() -> AudioStreamWAV:
+	# Crisp transient snap + tight plasma chirp + subtle low kick
+	var duration := 0.085
+	var n := int(duration * SAMPLE_RATE)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	var phase := 0.0
+	var sub_phase := 0.0
+	for i in n:
+		var t := float(i) / float(maxi(1, n - 1))
+		var freq := lerpf(1350.0, 280.0, pow(t, 0.65))
+		phase += TAU * freq / float(SAMPLE_RATE)
+		sub_phase += TAU * lerpf(220.0, 95.0, t) / float(SAMPLE_RATE)
+		var env := pow(1.0 - t, 1.9)
+		var click := randf_range(-1.0, 1.0) * pow(1.0 - t, 8.0) * 0.45
+		var body := (sin(phase) * 0.65 + sin(phase * 2.0) * 0.20) * env * 0.42
+		var thump := sin(sub_phase) * pow(1.0 - t, 3.5) * 0.28
+		var s := clampf(click + body + thump, -1.0, 1.0)
+		_write_pcm(data, i, s)
+	return _pack_wav(data)
+
+
+func _make_hit_confirm() -> AudioStreamWAV:
+	# Tactile short punch + crisp metallic tick (makes rapid fire hits super satisfying)
+	var duration := 0.062
+	var n := int(duration * SAMPLE_RATE)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	var phase := 0.0
+	for i in n:
+		var t := float(i) / float(maxi(1, n - 1))
+		var freq := lerpf(360.0, 110.0, pow(t, 0.7))
+		phase += TAU * freq / float(SAMPLE_RATE)
+		var punch := sin(phase) * pow(1.0 - t, 2.2) * 0.46
+		var crack := randf_range(-1.0, 1.0) * pow(1.0 - t, 6.0) * 0.34
+		var ping := sin(TAU * 1680.0 * (float(i) / float(SAMPLE_RATE))) * pow(1.0 - t, 5.0) * 0.16
+		_write_pcm(data, i, clampf(punch + crack + ping, -1.0, 1.0))
+	return _pack_wav(data)
+
+
+func _make_kick_slash() -> AudioStreamWAV:
+	# Kinetic air-rip whoosh + crisp sub punch
+	var duration := 0.13
+	var n := int(duration * SAMPLE_RATE)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	var phase := 0.0
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / float(maxi(1, n - 1))
+		var freq := lerpf(580.0, 115.0, pow(t, 0.75))
+		phase += TAU * freq / float(SAMPLE_RATE)
+		var raw_n := randf_range(-1.0, 1.0)
+		lp = lerpf(lp, raw_n, 0.32)
+		var whoosh := lp * sin(t * PI) * 0.55
+		var punch := sin(phase) * pow(1.0 - t, 2.0) * 0.52
+		_write_pcm(data, i, clampf(whoosh + punch, -1.0, 1.0))
+	return _pack_wav(data)
+
+
+func _make_dash_whoosh() -> AudioStreamWAV:
+	var duration := 0.18
+	var n := int(duration * SAMPLE_RATE)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	var phase := 0.0
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / float(maxi(1, n - 1))
+		var freq := lerpf(210.0, 880.0, pow(t, 0.6))
+		phase += TAU * freq / float(SAMPLE_RATE)
+		lp = lerpf(lp, randf_range(-1.0, 1.0), 0.25 + 0.35 * t)
+		var env := pow(1.0 - t, 1.4) * clampf(t * 14.0, 0.0, 1.0)
+		var s := (sin(phase) * 0.42 + lp * 0.48) * env * 0.85
+		_write_pcm(data, i, clampf(s, -1.0, 1.0))
+	return _pack_wav(data)
+
+
+func _make_shockwave_boom() -> AudioStreamWAV:
+	# Deep arcane shockwave bass drop + resonant crystal wash
+	var duration := 0.34
+	var n := int(duration * SAMPLE_RATE)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	var phase := 0.0
+	for i in n:
+		var t := float(i) / float(maxi(1, n - 1))
+		var time_s := float(i) / float(SAMPLE_RATE)
+		var freq := lerpf(240.0, 46.0, pow(t, 0.55))
+		phase += TAU * freq / float(SAMPLE_RATE)
+		var sub := sin(phase) * pow(1.0 - t, 1.7) * 0.68
+		var crack := randf_range(-1.0, 1.0) * pow(1.0 - t, 5.0) * 0.40
+		var ring := (sin(TAU * 493.88 * time_s) + sin(TAU * 739.99 * time_s)) * 0.16 * pow(1.0 - t, 1.4)
+		_write_pcm(data, i, clampf(sub + crack + ring, -1.0, 1.0))
+	return _pack_wav(data)
+
+
+func _make_stagger_shatter() -> AudioStreamWAV:
+	# Dramatic glass/armor shatter + triumphant golden major chord
+	var duration := 0.48
+	var n := int(duration * SAMPLE_RATE)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	var phase := 0.0
+	for i in n:
+		var t := float(i) / float(maxi(1, n - 1))
+		var time_s := float(i) / float(SAMPLE_RATE)
+		phase += TAU * lerpf(190.0, 52.0, t) / float(SAMPLE_RATE)
+		var bass := sin(phase) * pow(1.0 - t, 2.0) * 0.56
+		var shimmer := (sin(TAU * 523.25 * time_s) + sin(TAU * 659.25 * time_s) + sin(TAU * 783.99 * time_s) + sin(TAU * 1046.5 * time_s)) * 0.17 * pow(1.0 - t, 1.2)
+		var shatter := randf_range(-1.0, 1.0) * pow(1.0 - t, 4.5) * 0.44
+		_write_pcm(data, i, clampf((bass + shimmer + shatter) * 0.9, -1.0, 1.0))
+	return _pack_wav(data)
+
+
+func _make_last_sec_bell() -> AudioStreamWAV:
+	# Iconic heroic golden bell chime for Last-Second Interrupt!
+	var duration := 0.46
+	var n := int(duration * SAMPLE_RATE)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	for i in n:
+		var t := float(i) / float(maxi(1, n - 1))
+		var time_s := float(i) / float(SAMPLE_RATE)
+		var env := pow(1.0 - t, 1.25)
+		var sig := (sin(TAU * 880.0 * time_s) * 0.45 + sin(TAU * 1318.5 * time_s) * 0.35 + sin(TAU * 1760.0 * time_s) * 0.28 + sin(TAU * 2637.0 * time_s) * 0.14)
+		_write_pcm(data, i, clampf(sig * env * 0.62, -1.0, 1.0))
+	return _pack_wav(data)
+
+
+func _make_heavy_warning() -> AudioStreamWAV:
+	var duration := 0.30
+	var n := int(duration * SAMPLE_RATE)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	for i in n:
+		var t := float(i) / float(maxi(1, n - 1))
+		var time_s := float(i) / float(SAMPLE_RATE)
+		var env := pow(1.0 - t, 1.3)
+		var sig := sin(TAU * 145.0 * time_s) * 0.55 + sin(TAU * 218.0 * time_s) * 0.30 + sin(TAU * 108.0 * time_s) * 0.35
+		_write_pcm(data, i, clampf(sig * env * 0.52, -1.0, 1.0))
+	return _pack_wav(data)
+
+
+func _make_player_hurt() -> AudioStreamWAV:
+	var duration := 0.24
+	var n := int(duration * SAMPLE_RATE)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	var phase := 0.0
+	for i in n:
+		var t := float(i) / float(maxi(1, n - 1))
+		phase += TAU * lerpf(210.0, 54.0, pow(t, 0.7)) / float(SAMPLE_RATE)
+		var thud := sin(phase) * pow(1.0 - t, 1.8) * 0.68
+		var grit := randf_range(-1.0, 1.0) * pow(1.0 - t, 3.8) * 0.42
+		_write_pcm(data, i, clampf(thud + grit, -1.0, 1.0))
+	return _pack_wav(data)
+
+
+func _make_ui_tick(duration: float, freq: float, amp: float) -> AudioStreamWAV:
+	var n := int(duration * SAMPLE_RATE)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	for i in n:
+		var t := float(i) / float(maxi(1, n - 1))
+		var time_s := float(i) / float(SAMPLE_RATE)
+		var env := pow(1.0 - t, 2.8)
+		var sig := sin(TAU * freq * time_s) * 0.7 + sin(TAU * freq * 1.5 * time_s) * 0.3
+		_write_pcm(data, i, clampf(sig * env * amp, -1.0, 1.0))
+	return _pack_wav(data)
 
 
 func _make_sweep(duration: float, freq_start: float, freq_end: float, amp: float, noise_mix: float) -> AudioStreamWAV:
@@ -64,9 +241,7 @@ func _make_sweep(duration: float, freq_start: float, freq_end: float, amp: float
 		var tone := sin(phase)
 		var noise := randf_range(-1.0, 1.0)
 		var sample := clampf((tone * (1.0 - noise_mix) + noise * noise_mix) * env * amp, -1.0, 1.0)
-		var pcm := int(sample * 32767.0)
-		data[i * 2] = pcm & 0xFF
-		data[i * 2 + 1] = (pcm >> 8) & 0xFF
+		_write_pcm(data, i, sample)
 	return _pack_wav(data)
 
 
@@ -79,50 +254,47 @@ func _make_chime(duration: float, freq_a: float, freq_b: float, amp: float) -> A
 		var env := pow(1.0 - t, 1.3)
 		var time_s := float(i) / float(SAMPLE_RATE)
 		var sig := 0.6 * sin(TAU * freq_a * time_s) + 0.4 * sin(TAU * freq_b * time_s)
-		var sample := clampf(sig * env * amp, -1.0, 1.0)
-		var pcm := int(sample * 32767.0)
-		data[i * 2] = pcm & 0xFF
-		data[i * 2 + 1] = (pcm >> 8) & 0xFF
+		_write_pcm(data, i, clampf(sig * env * amp, -1.0, 1.0))
 	return _pack_wav(data)
 
 
 func _make_interrupt_shatter() -> AudioStreamWAV:
-	var duration := 0.34
+	var duration := 0.36
 	var frame_count := int(duration * SAMPLE_RATE)
 	var data := PackedByteArray()
 	data.resize(frame_count * 2)
 	for i in frame_count:
 		var t := float(i) / float(maxi(1, frame_count - 1))
 		var time_s := float(i) / float(SAMPLE_RATE)
-		var punch_env := pow(1.0 - t, 2.6)
-		var ring_env := pow(1.0 - t, 1.2)
-		var bass := sin(TAU * lerpf(180.0, 60.0, t) * time_s) * punch_env * 0.55
-		var chord := (sin(TAU * 659.25 * time_s) + sin(TAU * 987.77 * time_s) + sin(TAU * 1318.5 * time_s)) * 0.22 * ring_env
-		var shatter := randf_range(-1.0, 1.0) * pow(1.0 - t, 4.0) * 0.45
-		var sample := clampf((bass + chord + shatter) * 0.85, -1.0, 1.0)
-		var pcm := int(sample * 32767.0)
-		data[i * 2] = pcm & 0xFF
-		data[i * 2 + 1] = (pcm >> 8) & 0xFF
+		var punch_env := pow(1.0 - t, 2.4)
+		var ring_env := pow(1.0 - t, 1.15)
+		var bass := sin(TAU * lerpf(195.0, 56.0, t) * time_s) * punch_env * 0.62
+		var chord := (sin(TAU * 659.25 * time_s) + sin(TAU * 987.77 * time_s) + sin(TAU * 1318.5 * time_s)) * 0.24 * ring_env
+		var shatter := randf_range(-1.0, 1.0) * pow(1.0 - t, 3.8) * 0.48
+		_write_pcm(data, i, clampf((bass + chord + shatter) * 0.88, -1.0, 1.0))
 	return _pack_wav(data)
 
 
 func _make_boss_finisher() -> AudioStreamWAV:
-	var duration := 0.72
+	var duration := 0.78
 	var frame_count := int(duration * SAMPLE_RATE)
 	var data := PackedByteArray()
 	data.resize(frame_count * 2)
 	for i in frame_count:
 		var t := float(i) / float(maxi(1, frame_count - 1))
 		var time_s := float(i) / float(SAMPLE_RATE)
-		var sub_env := pow(1.0 - t, 1.8)
-		var sub := sin(TAU * lerpf(135.0, 42.0, t) * time_s) * sub_env * 0.58
-		var chord_env := clampf(t * 6.0, 0.0, 1.0) * pow(1.0 - t, 1.1)
-		var chord := (sin(TAU * 440.0 * time_s) + sin(TAU * 554.37 * time_s) + sin(TAU * 659.25 * time_s) + sin(TAU * 880.0 * time_s)) * 0.16 * chord_env
-		var sample := clampf((sub + chord) * 0.9, -1.0, 1.0)
-		var pcm := int(sample * 32767.0)
-		data[i * 2] = pcm & 0xFF
-		data[i * 2 + 1] = (pcm >> 8) & 0xFF
+		var sub_env := pow(1.0 - t, 1.7)
+		var sub := sin(TAU * lerpf(145.0, 38.0, t) * time_s) * sub_env * 0.62
+		var chord_env := clampf(t * 6.0, 0.0, 1.0) * pow(1.0 - t, 1.05)
+		var chord := (sin(TAU * 440.0 * time_s) + sin(TAU * 554.37 * time_s) + sin(TAU * 659.25 * time_s) + sin(TAU * 880.0 * time_s)) * 0.17 * chord_env
+		_write_pcm(data, i, clampf((sub + chord) * 0.92, -1.0, 1.0))
 	return _pack_wav(data)
+
+
+func _write_pcm(data: PackedByteArray, idx: int, sample: float) -> void:
+	var pcm := int(clampf(sample, -1.0, 1.0) * 32767.0)
+	data[idx * 2] = pcm & 0xFF
+	data[idx * 2 + 1] = (pcm >> 8) & 0xFF
 
 
 func _pack_wav(pcm_data: PackedByteArray) -> AudioStreamWAV:

@@ -31,6 +31,7 @@ var _visual_facing: int = -1
 var _anim_time: float = 0.0
 var _active_telegraphs: Array[TelegraphZone] = []
 var _hit_flash_timer: float = 0.0
+var _hit_recoil_offset: Vector2 = Vector2.ZERO
 var _star_angle: float = 0.0
 var _player_ref: Node2D = null
 
@@ -172,6 +173,7 @@ func _cancel_all_telegraphs() -> void:
 func _tick_base_visuals(delta: float) -> void:
 	_anim_time += delta
 	_hit_flash_timer = maxf(0.0, _hit_flash_timer - delta)
+	_hit_recoil_offset = _hit_recoil_offset.lerp(Vector2.ZERO, minf(1.0, delta * 24.0))
 	if status.is_stunned() or stagger.is_staggered:
 		_star_angle += delta * 5.0
 	_update_sprite_fx()
@@ -193,11 +195,12 @@ func _update_sprite_fx() -> void:
 		sx = sprite_scale.x * 1.09
 		sy = sprite_scale.y * 0.93
 	_sprite.scale = Vector2(sx, sy)
-	_sprite.position = sprite_offset + Vector2(0.0, bob_y + y_drop)
+	_sprite.position = sprite_offset + Vector2(0.0, bob_y + y_drop) + _hit_recoil_offset
 
 	if _sprite_mat != null:
 		_sprite_mat.set_shader_parameter("hit_flash", clampf(_hit_flash_timer / 0.08, 0.0, 1.0))
 		_sprite_mat.set_shader_parameter("stagger_tint", 1.0 if stagger.is_staggered else 0.0)
+		_sprite_mat.set_shader_parameter("inner_glow", 0.65 if cast_bar.is_casting else (0.35 if stagger.is_staggered else 0.0))
 		if cast_bar.is_casting and cast_bar.current_spell != null:
 			var sp := cast_bar.current_spell
 			var pulse := 0.55 + 0.45 * sin(_anim_time * 12.0)
@@ -206,10 +209,10 @@ func _update_sprite_fx() -> void:
 			_sprite_mat.set_shader_parameter("rim_strength", pulse)
 		elif stagger.is_staggered:
 			_sprite_mat.set_shader_parameter("rim_color", Color(1.0, 0.86, 0.28, 1.0))
-			_sprite_mat.set_shader_parameter("rim_strength", 0.9)
+			_sprite_mat.set_shader_parameter("rim_strength", 0.92)
 		elif status.is_stunned():
 			_sprite_mat.set_shader_parameter("rim_color", Color(0.75, 0.48, 1.0, 1.0))
-			_sprite_mat.set_shader_parameter("rim_strength", 0.75)
+			_sprite_mat.set_shader_parameter("rim_strength", 0.78)
 		else:
 			_sprite_mat.set_shader_parameter("rim_strength", 0.0)
 
@@ -218,22 +221,32 @@ func _on_hit_received(attack: CombatAttack) -> void:
 	if health.is_dead:
 		return
 
-	_hit_flash_timer = 0.08
+	_hit_flash_timer = 0.085
+	var push_dir := Vector2.RIGHT
+	if attack.knockback.length_squared() > 1.0:
+		push_dir = attack.knockback.normalized()
+	elif attack.source != null and is_instance_valid(attack.source):
+		var away := global_position - attack.source.global_position
+		if away.length_squared() > 1.0:
+			push_dir = away.normalized()
+	var jolt_mag := 6.5 if (attack.can_interrupt or attack.stun_duration > 0.0) else 4.2
+	_hit_recoil_offset = (push_dir * jolt_mag).limit_length(8.0)
+
 	var is_bonus_window := stagger.is_staggered
 	var dealt := health.apply_damage(attack.damage)
 	if dealt > 0.0:
 		if attack.source != null and attack.source.is_in_group("player"):
 			GameEvents.player_damage_dealt.emit(dealt, is_bonus_window)
-		var num_col := Color(1.0, 0.86, 0.25) if is_bonus_window else Color.WHITE
-		var num_scale := 1.25 if is_bonus_window else 0.92
+		var num_col := Color(1.0, 0.88, 0.28) if is_bonus_window else Color.WHITE
+		var num_scale := 1.28 if is_bonus_window else 0.94
 		CombatFeel.spawn_text(
-			global_position + Vector2(randf_range(-16.0, 16.0), -body_size.y * 0.55),
+			global_position + Vector2(randf_range(-18.0, 18.0), -body_size.y * 0.55),
 			"%d" % int(roundf(dealt)),
 			num_col,
 			num_scale
 		)
-		CombatVfx.spawn_hit_sparks(global_position + Vector2(randf_range(-12.0, 12.0), randf_range(-16.0, 12.0)), num_col)
-		SfxSynth.play(&"hit", 0.1, -3.0)
+		CombatVfx.spawn_streaks(global_position + Vector2(randf_range(-10.0, 10.0), randf_range(-16.0, 10.0)), push_dir, 0.75, num_col, 7 if is_bonus_window else 5, 160.0, 400.0, 4.0 if is_bonus_window else 3.2, 0.22)
+		SfxSynth.play(&"hit", 0.09, -2.5 if is_bonus_window else -3.5)
 
 	# 1. Check Interrupt first (highest priority dopamine moment)
 	var did_interrupt := false
@@ -250,9 +263,9 @@ func _on_hit_received(attack: CombatAttack) -> void:
 		if applied > 0.0:
 			GameEvents.player_stun_landed.emit(self, applied)
 			var label := "STUNNED %.1fs" % applied
-			CombatFeel.spawn_text(global_position + Vector2(0.0, -body_size.y * 0.85), label, Color(0.85, 0.65, 1.0), 1.15)
+			CombatFeel.spawn_text(global_position + Vector2(0.0, -body_size.y * 0.85), label, Color(0.85, 0.65, 1.0), 1.18)
 		elif immune_to_hard_stun and uses_stagger_bar and not stagger.is_staggered and not did_interrupt:
-			CombatFeel.spawn_text(global_position + Vector2(0.0, -body_size.y * 0.85), "重削韧!", Color(0.75, 0.88, 1.0), 1.0)
+			CombatFeel.spawn_text(global_position + Vector2(0.0, -body_size.y * 0.85), "重削韧!", Color(0.75, 0.88, 1.0), 1.05)
 
 
 func _on_cast_started(spell: SpellData) -> void:
@@ -276,13 +289,18 @@ func _on_cast_interrupted(spell: SpellData) -> void:
 	var is_last_sec := cast_bar.last_interrupt_was_last_second
 	var streak := CombatFeel.register_interrupt(is_last_sec)
 	var streak_pitch := CombatFeel.get_interrupt_pitch_scale()
-	SfxSynth.play_pitched(&"interrupt", streak_pitch, 0.02, 3.5 if is_last_sec else 3.0)
+	SfxSynth.play_pitched(&"interrupt", streak_pitch, 0.02, 3.8 if is_last_sec else 3.2)
 	if is_last_sec:
-		SfxSynth.play_pitched(&"last_second_interrupt", streak_pitch, 0.01, 2.5)
-	CombatFeel.hitstop(0.095 if is_last_sec else 0.085, 0.04)
-	CombatFeel.shake(12.0 if is_last_sec else 10.5, 0.26)
-	CombatFeel.zoom_punch(0.065 if is_last_sec else 0.035, 0.24)
-	CombatFeel.screen_flash(Color(1.0, 0.92, 0.35, 0.36) if is_last_sec else Color(0.24, 0.90, 1.0, 0.22), 0.26)
+		SfxSynth.play_pitched(&"last_second_interrupt", streak_pitch, 0.01, 2.8)
+	CombatFeel.hitstop(0.105 if is_last_sec else 0.085, 0.035)
+	CombatFeel.shake(13.0 if is_last_sec else 10.5, 0.28)
+	CombatFeel.zoom_punch(0.072 if is_last_sec else 0.040, 0.26)
+	CombatFeel.chroma_pulse(0.018 if is_last_sec else 0.011, 0.28 if is_last_sec else 0.20)
+	if is_last_sec:
+		CombatFeel.impact_frame(Color(1.0, 0.94, 0.36), 0.085)
+	else:
+		CombatFeel.impact_frame(Color(0.32, 0.95, 1.0), 0.055)
+	CombatFeel.screen_flash(Color(1.0, 0.92, 0.35, 0.30) if is_last_sec else Color(0.24, 0.90, 1.0, 0.18), 0.24)
 	var streak_tag := (" x%d连断" % streak) if streak >= 2 else ""
 	var popup_text := ("压哨打断!!" if is_last_sec else "INTERRUPT!") + streak_tag
 	var popup_col := Color(1.0, 0.95, 0.35) if is_last_sec else Color(1.0, 0.88, 0.25)
@@ -321,14 +339,16 @@ func _on_stagger_broken(duration: float) -> void:
 	cast_bar.force_cancel()
 	_cancel_all_telegraphs()
 	health.incoming_damage_multiplier = 1.5
-	SfxSynth.play(&"stagger_break", 0.02, 3.0)
-	CombatFeel.hitstop(0.09, 0.04)
-	CombatFeel.shake(11.0, 0.30)
-	CombatFeel.zoom_punch(0.05, 0.28)
-	CombatFeel.screen_flash(Color(1.0, 0.86, 0.28, 0.28), 0.28)
+	SfxSynth.play(&"stagger_break", 0.02, 3.2)
+	CombatFeel.hitstop(0.095, 0.04)
+	CombatFeel.shake(12.0, 0.32)
+	CombatFeel.zoom_punch(0.058, 0.30)
+	CombatFeel.chroma_pulse(0.016, 0.28)
+	CombatFeel.impact_frame(Color(1.0, 0.88, 0.32), 0.08)
+	CombatFeel.screen_flash(Color(1.0, 0.86, 0.28, 0.24), 0.26)
 	CombatVfx.spawn_stagger_break(global_position)
 	Input.start_joy_vibration(0, 0.45, 0.75, 0.22)
-	CombatFeel.spawn_text(global_position + Vector2(0.0, -body_size.y * 0.95), "破防! 1.5x 易伤 (%.0fs)" % duration, Color(1.0, 0.84, 0.25), 1.35)
+	CombatFeel.spawn_text(global_position + Vector2(0.0, -body_size.y * 0.95), "破防! 1.5x 易伤 (%.0fs)" % duration, Color(1.0, 0.84, 0.25), 1.38)
 
 
 func _on_stagger_recovered() -> void:
@@ -339,17 +359,20 @@ func _on_died() -> void:
 	cast_bar.force_cancel()
 	_cancel_all_telegraphs()
 	if is_main_boss:
-		SfxSynth.play(&"boss_finisher", 0.01, 2.5)
-		CombatFeel.hitstop(0.11, 0.05)
-		CombatFeel.slow_motion(0.42, 0.22)
-		CombatFeel.zoom_punch(0.075, 0.45)
-		CombatFeel.screen_flash(Color(0.38, 1.0, 0.72, 0.32), 0.38)
-		CombatVfx.spawn_stagger_break(global_position)
+		SfxSynth.play(&"boss_finisher", 0.01, 2.8)
+		CombatFeel.hitstop(0.115, 0.045)
+		CombatFeel.slow_motion(0.45, 0.22)
+		CombatFeel.zoom_punch(0.08, 0.48)
+		CombatFeel.chroma_pulse(0.020, 0.36)
+		CombatFeel.impact_frame(Color(0.45, 1.0, 0.80), 0.11)
+		CombatFeel.screen_flash(Color(0.38, 1.0, 0.72, 0.28), 0.38)
+		CombatVfx.spawn_boss_death_nova(global_position)
 	else:
 		SfxSynth.play(&"boss_defeat", 0.02, 2.0)
 		CombatFeel.hitstop(0.08, 0.06)
-	CombatFeel.shake(12.0, 0.35)
-	CombatFeel.spawn_text(global_position + Vector2(0.0, -40.0), "%s 击败!" % display_name, Color(0.4, 1.0, 0.72), 1.4)
+		CombatVfx.spawn_stagger_break(global_position)
+	CombatFeel.shake(13.0, 0.36)
+	CombatFeel.spawn_text(global_position + Vector2(0.0, -40.0), "%s 击败!" % display_name, Color(0.4, 1.0, 0.72), 1.45)
 	defeated.emit(self)
 	queue_free()
 
