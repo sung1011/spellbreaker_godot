@@ -124,6 +124,7 @@ func _clear_combat_nodes() -> void:
 func _start_mode(mode: EncounterMode) -> void:
 	_current_mode = mode
 	_gauntlet_stage = 0
+	CombatStats.reset(true)
 	_hud.clear_banner()
 	_clear_combat_nodes()
 	_set_p2_platforms_enabled(false)

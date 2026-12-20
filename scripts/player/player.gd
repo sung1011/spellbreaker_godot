@@ -30,6 +30,7 @@ var cast_bar: CastBarComponent
 var hurtbox: HurtboxComponent
 var kick_hitbox: HitboxComponent
 var world_cast_bar: WorldCastBar
+var charge_ability: ChargeAbilityComponent
 
 var facing: int = 1
 var aim_dir: Vector2 = Vector2.RIGHT
@@ -39,13 +40,24 @@ var _jump_buffer_timer: float = 0.0
 var _jumps_left: int = 2
 
 var _shoot_timer: float = 0.0
-var _charge_cd: float = 0.0
+var _charge_cd: float:
+	get:
+		return charge_ability.get_cooldown_remaining() if charge_ability != null else 0.0
+	set(value):
+		if charge_ability == null:
+			return
+		if value <= 0.0:
+			charge_ability.reset_full()
+		else:
+			charge_ability.current_charges = mini(charge_ability.current_charges, charge_ability.max_charges - 1)
+			charge_ability.recharge_elapsed = clampf(charge_ability.recharge_time - value, 0.0, charge_ability.recharge_time)
 var _charge_timer: float = 0.0
 var _charge_dir: float = 1.0
 var _afterimages: Array[Dictionary] = []
 
 var _kick_cd: float = 0.0
 var _kick_visual_timer: float = 0.0
+var _kick_interrupted_cast: bool = false
 
 var _spell_cd: float = 0.0
 var _shockwave_ring_timer: float = 0.0
@@ -80,6 +92,10 @@ func _ready() -> void:
 	cast_bar = CastBarComponent.new()
 	add_child(cast_bar)
 	cast_bar.cast_completed.connect(_on_spell_cast_completed)
+
+	charge_ability = ChargeAbilityComponent.new()
+	charge_ability.configure(&"charge", 2, CHARGE_COOLDOWN)
+	add_child(charge_ability)
 
 	# Hurtbox: Layer 4 = PlayerHurtbox (8), Mask 0
 	hurtbox = HurtboxComponent.new()
@@ -118,6 +134,7 @@ func _ready() -> void:
 	_spell_data.bar_color = Color(0.68, 0.42, 1.0)
 
 	GameEvents.player_interrupt_succeeded.connect(_on_interrupt_succeeded)
+	GameEvents.player_last_second_interrupt.connect(_on_last_second_interrupt)
 	GameEvents.player_damaged.emit(health.current_hp, health.max_hp)
 
 
@@ -126,10 +143,11 @@ func reset_for_encounter(spawn_pos: Vector2) -> void:
 	velocity = Vector2.ZERO
 	facing = 1
 	aim_dir = Vector2.RIGHT
-	_charge_cd = 0.0
+	charge_ability.reset_full()
 	_charge_timer = 0.0
 	_kick_cd = 0.0
 	_kick_visual_timer = 0.0
+	_kick_interrupted_cast = false
 	_spell_cd = 0.0
 	_hurt_iframe_timer = 0.0
 	_jumps_left = 2
@@ -143,8 +161,10 @@ func reset_for_encounter(spawn_pos: Vector2) -> void:
 
 func get_cooldown_state() -> Dictionary:
 	return {
-		"charge_cd": _charge_cd,
+		"charge_cd": charge_ability.get_cooldown_remaining(),
 		"charge_max": CHARGE_COOLDOWN,
+		"charge_cur": charge_ability.current_charges,
+		"charge_cap": charge_ability.max_charges,
 		"kick_cd": _kick_cd,
 		"kick_max": KICK_COOLDOWN,
 		"spell_cd": _spell_cd,
@@ -173,7 +193,6 @@ func _physics_process(delta: float) -> void:
 
 func _tick_timers(delta: float) -> void:
 	_shoot_timer = maxf(0.0, _shoot_timer - delta)
-	_charge_cd = maxf(0.0, _charge_cd - delta)
 	_kick_cd = maxf(0.0, _kick_cd - delta)
 	_spell_cd = maxf(0.0, _spell_cd - delta)
 	_muzzle_flash_timer = maxf(0.0, _muzzle_flash_timer - delta)
@@ -183,6 +202,9 @@ func _tick_timers(delta: float) -> void:
 		_kick_visual_timer -= delta
 		if _kick_visual_timer <= 0.0:
 			kick_hitbox.disarm()
+			if not _kick_interrupted_cast:
+				GameEvents.player_interrupt_whiffed.emit()
+			_kick_interrupted_cast = false
 
 	if _hurt_iframe_timer > 0.0:
 		_hurt_iframe_timer = maxf(0.0, _hurt_iframe_timer - delta)
@@ -259,15 +281,15 @@ func _handle_aim_and_movement(delta: float) -> void:
 
 
 func _handle_actions() -> void:
-	# 1. Charge (can cancel own cast to dodge emergency mechanics)
-	if Input.is_action_just_pressed("charge") and _charge_cd <= 0.0 and _charge_timer <= 0.0:
+	# 1. Charge (2 charges; can cancel own cast to dodge emergency mechanics)
+	if Input.is_action_just_pressed("charge") and charge_ability.can_use() and _charge_timer <= 0.0:
 		if cast_bar.is_casting:
 			cast_bar.force_cancel()
+		charge_ability.consume()
 		var dir := Input.get_axis("move_left", "move_right")
 		_charge_dir = (1.0 if dir > 0.0 else -1.0) if absf(dir) > 0.1 else float(facing)
 		facing = int(_charge_dir)
 		_charge_timer = CHARGE_DURATION
-		_charge_cd = CHARGE_COOLDOWN
 		SfxSynth.play(&"charge", 0.04)
 		return
 
@@ -303,6 +325,7 @@ func _fire_primary_shot() -> void:
 func _perform_interrupt_kick() -> void:
 	_kick_cd = KICK_COOLDOWN
 	_kick_visual_timer = KICK_ACTIVE_TIME
+	_kick_interrupted_cast = false
 	kick_hitbox.scale.x = float(facing)
 	var dmg := 18.0 * status.damage_buff_multiplier
 	var atk := CombatAttack.make(dmg, self, 12.0, true, 0.0, Vector2(float(facing) * 180.0, -60.0), &"interrupt_kick")
@@ -333,16 +356,23 @@ func _on_spell_cast_completed(_spell: SpellData) -> void:
 
 
 func _on_interrupt_succeeded(_target: Node2D, _spell_name: String) -> void:
-	# Core WoW/Action dopamine loop: reset Charge CD + grant +25% damage buff for 3.0s
-	_charge_cd = 0.0
+	# Core WoW/Action dopamine loop: restore a Charge + grant +25% damage buff for 3.0s
+	_kick_interrupted_cast = true
+	charge_ability.grant_charge(1)
 	status.apply_damage_buff(1.25, 3.0)
-	CombatFeel.spawn_text(global_position + Vector2(0.0, -62.0), "冲锋重置! +25% 伤害", Color(0.35, 1.0, 0.72), 1.05)
+	CombatFeel.spawn_text(global_position + Vector2(0.0, -62.0), "冲锋充能 +1! +25% 伤害", Color(0.35, 1.0, 0.72), 1.05)
+
+
+func _on_last_second_interrupt(_target: Node2D, _spell_name: String) -> void:
+	status.apply_damage_buff(1.35, 4.0)
+	CombatFeel.spawn_text(global_position + Vector2(0.0, -82.0), "压哨断法! +35% 伤害", Color(1.0, 0.92, 0.32), 1.2)
 
 
 func _on_hit_received(attack: CombatAttack) -> void:
 	var dealt := health.apply_damage(attack.damage)
 	if dealt <= 0.0:
 		return
+	CombatStats.record_player_hit()
 	if cast_bar.is_casting:
 		cast_bar.force_cancel()
 	_hurt_iframe_timer = 0.75
@@ -430,3 +460,10 @@ func _draw() -> void:
 		var end_a := 0.9 if facing > 0 else PI + 0.9
 		draw_arc(slash_center, 44.0, start_a, end_a, 18, Color(1.0, 0.88, 0.28, 0.95), 7.0)
 		draw_arc(slash_center, 36.0, start_a, end_a, 16, Color(0.35, 0.95, 1.0, 0.85), 4.0)
+
+	# Mini Phase Charge pips beneath player
+	if charge_ability != null:
+		for i in range(charge_ability.max_charges):
+			var pip_x := (float(i) - float(charge_ability.max_charges - 1) * 0.5) * 14.0
+			var filled := i < charge_ability.current_charges
+			draw_circle(Vector2(pip_x, 31.0), 3.5, Color(0.24, 0.88, 1.0) if filled else Color(0.28, 0.34, 0.44, 0.65))

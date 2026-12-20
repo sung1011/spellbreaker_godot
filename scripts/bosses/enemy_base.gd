@@ -65,6 +65,7 @@ func _ready() -> void:
 	cast_bar.cast_started.connect(_on_cast_started)
 	cast_bar.cast_completed.connect(_on_cast_completed)
 	cast_bar.cast_interrupted.connect(_on_cast_interrupted)
+	cast_bar.cast_interrupt_rejected.connect(_on_cast_interrupt_rejected)
 
 	# Hurtbox: Layer 5 = EnemyHurtbox (16), Mask 0
 	hurtbox = HurtboxComponent.new()
@@ -139,6 +140,8 @@ func _on_hit_received(attack: CombatAttack) -> void:
 	var is_bonus_window := stagger.is_staggered
 	var dealt := health.apply_damage(attack.damage)
 	if dealt > 0.0:
+		if attack.source != null and attack.source.is_in_group("player"):
+			GameEvents.player_damage_dealt.emit(dealt, is_bonus_window)
 		var num_col := Color(1.0, 0.86, 0.25) if is_bonus_window else Color.WHITE
 		var num_scale := 1.25 if is_bonus_window else 0.92
 		CombatFeel.spawn_text(
@@ -162,6 +165,7 @@ func _on_hit_received(attack: CombatAttack) -> void:
 	if attack.stun_duration > 0.0:
 		var applied := status.apply_stun(attack.stun_duration)
 		if applied > 0.0:
+			GameEvents.player_stun_landed.emit(self, applied)
 			var label := "STUNNED %.1fs" % applied
 			CombatFeel.spawn_text(global_position + Vector2(0.0, -body_size.y * 0.85), label, Color(0.85, 0.65, 1.0), 1.15)
 		elif immune_to_hard_stun and uses_stagger_bar and not stagger.is_staggered and not did_interrupt:
@@ -169,7 +173,7 @@ func _on_hit_received(attack: CombatAttack) -> void:
 
 
 func _on_cast_started(spell: SpellData) -> void:
-	if spell.interruptible:
+	if spell.interruptible or spell.requires_stun_to_interrupt:
 		SfxSynth.play(&"cast_interruptible", 0.04)
 	else:
 		SfxSynth.play(&"cast_uninterruptible", 0.04)
@@ -181,14 +185,27 @@ func _on_cast_completed(_spell: SpellData) -> void:
 
 func _on_cast_interrupted(spell: SpellData) -> void:
 	_cancel_all_telegraphs()
-	SfxSynth.play(&"interrupt", 0.03, 3.0)
-	CombatFeel.hitstop(0.085, 0.04)
-	CombatFeel.shake(10.5, 0.26)
-	CombatFeel.spawn_text(global_position + Vector2(0.0, -body_size.y * 0.9 - 18.0), "INTERRUPT!", Color(1.0, 0.88, 0.25), 1.5)
+	var is_last_sec := cast_bar.last_interrupt_was_last_second
+	SfxSynth.play(&"interrupt", 0.03, 3.5 if is_last_sec else 3.0)
+	CombatFeel.hitstop(0.095 if is_last_sec else 0.085, 0.04)
+	CombatFeel.shake(12.0 if is_last_sec else 10.5, 0.26)
+	var popup_text := "压哨打断!!" if is_last_sec else "INTERRUPT!"
+	var popup_col := Color(1.0, 0.95, 0.35) if is_last_sec else Color(1.0, 0.88, 0.25)
+	CombatFeel.spawn_text(global_position + Vector2(0.0, -body_size.y * 0.9 - 18.0), popup_text, popup_col, 1.65 if is_last_sec else 1.5)
 	if uses_stagger_bar and spell.stagger_on_interrupt > 0.0:
-		stagger.apply_stagger_damage(spell.stagger_on_interrupt)
+		var bonus := 15.0 if is_last_sec else 0.0
+		stagger.apply_stagger_damage(spell.stagger_on_interrupt + bonus)
 	GameEvents.player_interrupt_succeeded.emit(self, spell.display_name)
+	if is_last_sec:
+		GameEvents.player_last_second_interrupt.emit(self, spell.display_name)
 	_on_interrupted_penalty(spell)
+
+
+func _on_cast_interrupt_rejected(_spell: SpellData, reason: String) -> void:
+	if reason == "requires_stun":
+		CombatFeel.spawn_text(global_position + Vector2(0.0, -body_size.y * 0.9 - 14.0), "需击晕打断 (Q/U)!", Color(0.82, 0.45, 1.0), 1.15)
+	elif reason == "uninterruptible":
+		CombatFeel.spawn_text(global_position + Vector2(0.0, -body_size.y * 0.9 - 14.0), "不可打断!", Color(1.0, 0.32, 0.42), 1.05)
 
 
 func _on_interrupted_penalty(_spell: SpellData) -> void:

@@ -10,7 +10,7 @@ config_version=5
 
 [application]
 
-config/name="Project Spellbreaker (v0.1)"
+config/name="Project Spellbreaker (v0.2)"
 config/description="2D Run & Gun with MMO raid mechanics (cast bars, interrupts, stuns, charges, no contact damage)."
 run/main_scene="res://scenes/main/arena.tscn"
 config/features=PackedStringArray("4.4", "GL Compatibility")
@@ -21,6 +21,7 @@ config/icon="res://icon.svg"
 GameEvents="*res://scripts/core/game_events.gd"
 CombatFeel="*res://scripts/core/combat_feel.gd"
 SfxSynth="*res://scripts/core/sfx_synth.gd"
+CombatStats="*res://scripts/core/combat_stats.gd"
 
 [display]
 

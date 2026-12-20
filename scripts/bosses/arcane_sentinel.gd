@@ -9,6 +9,7 @@ var _melee_cd: float = 0.0
 var _facing: int = -1
 var _spell_homing_bolts: SpellData
 var _spell_floor_wave: SpellData
+var _spell_arcane_ward: SpellData
 
 
 func _init() -> void:
@@ -24,6 +25,7 @@ func _init() -> void:
 func _on_enemy_ready() -> void:
 	_spell_homing_bolts = SpellData.create(&"homing_bolts", "奥术追踪弹", 1.85, true, 16.0, 35.0)
 	_spell_floor_wave = SpellData.create(&"arcane_wave", "奥术地波", 1.35, false, 20.0, 0.0)
+	_spell_arcane_ward = SpellData.create(&"arcane_ward", "奥术护盾 (需击晕!)", 2.35, false, 0.0, 40.0, true)
 
 
 func _physics_process(delta: float) -> void:
@@ -68,8 +70,11 @@ func _physics_process(delta: float) -> void:
 	_decision_timer -= delta
 	if _decision_timer <= 0.0 and _active_telegraphs.is_empty():
 		_decision_timer = randf_range(2.3, 3.0)
-		if randf() < 0.65:
+		var roll := randf()
+		if roll < 0.45:
 			cast_bar.start_cast(_spell_homing_bolts)
+		elif roll < 0.75:
+			cast_bar.start_cast(_spell_arcane_ward)
 		else:
 			cast_bar.start_cast(_spell_floor_wave)
 
@@ -137,6 +142,11 @@ func _on_cast_completed(spell: SpellData) -> void:
 		)
 		get_parent().add_child(zone)
 		_register_telegraph(zone)
+	elif spell.id == &"arcane_ward":
+		var healed := health.heal(28.0)
+		stagger.current_stagger = minf(stagger.max_stagger, stagger.current_stagger + 35.0)
+		CombatFeel.spawn_text(global_position + Vector2(0.0, -64.0), "护盾完成! +%d HP & 韧性恢复" % int(roundf(healed)), Color(0.78, 0.44, 1.0), 1.15)
+		SfxSynth.play(&"cast_uninterruptible", 0.03)
 
 
 func _on_interrupted_penalty(_spell: SpellData) -> void:

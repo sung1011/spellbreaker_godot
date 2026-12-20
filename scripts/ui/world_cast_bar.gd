@@ -61,10 +61,11 @@ func _on_cast_completed(_spell: SpellData) -> void:
 
 
 func _on_cast_interrupted(_spell: SpellData) -> void:
+	var is_last_sec := _cast_bar != null and _cast_bar.last_interrupt_was_last_second
 	_active_spell = null
 	_shatter_timer = _shatter_duration
-	_shatter_text = "INTERRUPTED!"
-	_shatter_color = Color(1.0, 0.86, 0.28)
+	_shatter_text = "LAST-SEC INTERRUPT!" if is_last_sec else "INTERRUPTED!"
+	_shatter_color = Color(1.0, 0.95, 0.35) if is_last_sec else Color(1.0, 0.86, 0.28)
 	queue_redraw()
 
 
@@ -92,10 +93,10 @@ func _draw() -> void:
 		if font != null:
 			draw_string(
 				font,
-				Vector2(-48.0, -bar_size.y * 0.7 - t * 14.0),
+				Vector2(-74.0, -bar_size.y * 0.7 - t * 14.0),
 				_shatter_text,
 				HORIZONTAL_ALIGNMENT_CENTER,
-				96.0,
+				148.0,
 				12,
 				col
 			)
@@ -107,17 +108,30 @@ func _draw() -> void:
 	var bg_col := Color(0.06, 0.08, 0.14, 0.92)
 	draw_rect(rect.grow(2.0), bg_col)
 
+	var in_last_sec := _cast_bar != null and _cast_bar.is_in_last_second_window()
 	var fill_col := _active_spell.bar_color
 	var border_col := fill_col.lightened(0.25)
 	if not is_player_bar and _active_spell.interruptible:
 		var pulse := 0.5 + 0.5 * sin(_pulse_time)
-		fill_col = Color(0.18, 0.85, 1.0).lerp(Color(1.0, 0.84, 0.25), pulse * 0.55)
+		fill_col = Color(1.0, 0.96, 0.58) if in_last_sec else Color(0.18, 0.85, 1.0).lerp(Color(1.0, 0.84, 0.25), pulse * 0.55)
 		border_col = Color(1.0, 0.95, 0.55, 0.85 + 0.15 * pulse)
+	elif not is_player_bar and _active_spell.requires_stun_to_interrupt:
+		var pulse := 0.5 + 0.5 * sin(_pulse_time)
+		fill_col = Color(0.95, 0.78, 1.0) if in_last_sec else Color(0.72, 0.32, 1.0).lerp(Color(0.95, 0.62, 1.0), pulse * 0.4)
+		border_col = Color(0.88, 0.56, 1.0)
 	elif not is_player_bar and not _active_spell.interruptible and not _active_spell.requires_stun_to_interrupt:
 		border_col = Color(1.0, 0.3, 0.42)
 
 	var fill_rect := Rect2(rect.position, Vector2(rect.size.x * _progress, rect.size.y))
 	draw_rect(fill_rect, fill_col)
+
+	# Draw 0.35s Last-Second Kick marker on interruptible & stunnable casts
+	if not is_player_bar and (_active_spell.interruptible or _active_spell.requires_stun_to_interrupt) and _active_spell.cast_time > _active_spell.last_second_window:
+		var marker_frac := clampf(_active_spell.last_second_window / maxf(0.05, _active_spell.cast_time), 0.0, 1.0)
+		var marker_ratio := marker_frac if _active_spell.is_channel else (1.0 - marker_frac)
+		var mx := rect.position.x + rect.size.x * marker_ratio
+		draw_line(Vector2(mx, rect.position.y), Vector2(mx, rect.end.y), Color(1.0, 1.0, 1.0, 0.9), 2.0)
+
 	draw_rect(rect, border_col, false, 2.0)
 
 	# Badge on left side for instant visual recognition
