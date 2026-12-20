@@ -30,6 +30,9 @@ var _zoom_punch_timer: float = 0.0
 var _zoom_punch_duration: float = 0.22
 var _env_time: float = 0.0
 var _ambient_motes: Array[Dictionary] = []
+var _affix_explosive_timer: float = 5.0
+var _affix_volcanic_timer: float = 4.0
+var _affix_grievous_timer: float = 2.0
 
 
 func _ready() -> void:
@@ -112,6 +115,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			_on_cycle_difficulty()
 		elif key_ev.physical_keycode == KEY_B:
 			_on_cycle_talent()
+		elif key_ev.physical_keycode == KEY_V:
+			var lbl := CombatStats.cycle_affix_preset()
+			_start_mode(_current_mode)
+			CombatFeel.spawn_text(Vector2(640.0, 210.0), lbl, Color(1.0, 0.72, 0.28), 1.35)
 		elif key_ev.physical_keycode == KEY_F:
 			_on_toggle_aim()
 		elif key_ev.physical_keycode == KEY_M:
@@ -219,6 +226,54 @@ func _process(delta: float) -> void:
 	else:
 		_camera.zoom = Vector2.ONE
 
+	_tick_mythic_plus_affixes(delta)
+
+
+func _tick_mythic_plus_affixes(delta: float) -> void:
+	if not CombatStats.encounter_active or CombatStats.active_affixes.is_empty():
+		return
+	if _current_mode == EncounterMode.TUTORIAL or _current_mode == EncounterMode.TRAINING_ROOM:
+		return
+	if _player == null or not is_instance_valid(_player) or _player.health.is_dead:
+		return
+
+	var mods := CombatStats.get_affix_modifiers()
+	if bool(mods["has_explosive"]):
+		_affix_explosive_timer -= delta
+		if _affix_explosive_timer <= 0.0:
+			_affix_explosive_timer = 6.5
+			var orb_count := 0
+			for child in _entities_root.get_children():
+				if child is ExplosiveOrb:
+					orb_count += 1
+			if orb_count < 2:
+				var orb := ExplosiveOrb.new()
+				orb.global_position = Vector2(randf_range(340.0, 940.0), randf_range(490.0, 565.0))
+				_entities_root.add_child(orb)
+
+	if bool(mods["has_volcanic"]):
+		_affix_volcanic_timer -= delta
+		if _affix_volcanic_timer <= 0.0:
+			_affix_volcanic_timer = 4.8
+			var diff := CombatStats.get_difficulty_profile()
+			var atk := CombatAttack.make(18.0 * float(diff["damage_mult"]), null, 0.0, false, 0.0, Vector2(0.0, -180.0), &"volcanic_plume")
+			var plume := TelegraphZone.new()
+			plume.setup_circle(Vector2(_player.global_position.x, FLOOR_Y - 12.0), 54.0, 0.95, 0.18, atk, true, Color(1.0, 0.44, 0.14), &"laser")
+			_entities_root.add_child(plume)
+
+	if bool(mods["has_grievous"]):
+		if _player.health.get_ratio() < 0.80:
+			_affix_grievous_timer -= delta
+			if _affix_grievous_timer <= 0.0:
+				_affix_grievous_timer = 2.0
+				var dealt := _player.health.apply_damage(2.5)
+				if dealt > 0.0:
+					CombatStats.record_player_hit(&"grievous_bleed", dealt, _player.health.current_hp)
+					GameEvents.player_damaged.emit(_player.health.current_hp, _player.health.max_hp)
+					CombatFeel.spawn_text(_player.global_position + Vector2(0.0, -44.0), "-3 重伤", Color(0.88, 0.34, 0.96), 0.92)
+		else:
+			_affix_grievous_timer = 2.0
+
 
 func _on_camera_zoom_punch_requested(zoom_delta: float, duration: float) -> void:
 	if not SaveManager.is_screen_shake_enabled():
@@ -308,6 +363,9 @@ func _clear_combat_nodes() -> void:
 func _start_mode(mode: EncounterMode) -> void:
 	_current_mode = mode
 	_gauntlet_stage = 0
+	_affix_explosive_timer = 5.0
+	_affix_volcanic_timer = 4.0
+	_affix_grievous_timer = 2.0
 	CombatFeel.reset_interrupt_streak()
 	CombatStats.reset(true)
 	_hud.clear_banner()

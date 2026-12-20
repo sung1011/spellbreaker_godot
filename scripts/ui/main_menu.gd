@@ -36,7 +36,8 @@ var _card_rects: Array[Rect2] = []
 var _tutorial_btn_rect: Rect2 = Rect2(56.0, 610.0, 356.0, 50.0)
 var _start_btn_rect: Rect2 = Rect2(436.0, 610.0, 490.0, 50.0)
 var _training_btn_rect: Rect2 = Rect2(950.0, 610.0, 274.0, 50.0)
-var _fullscreen_btn_rect: Rect2 = Rect2(900.0, 22.0, 102.0, 38.0)
+var _affix_btn_rect: Rect2 = Rect2(552.0, 22.0, 336.0, 36.0)
+var _fullscreen_btn_rect: Rect2 = Rect2(900.0, 22.0, 102.0, 36.0)
 var _pulse: float = 0.0
 var _embers: Array[Dictionary] = []
 
@@ -137,6 +138,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_select_difficulty(CombatStats.cycle_difficulty())
 		elif kev.physical_keycode == KEY_B:
 			_select_talent(CombatStats.cycle_talent())
+		elif kev.physical_keycode == KEY_V:
+			_cycle_affixes()
 		elif kev.physical_keycode == KEY_Q:
 			_cycle_relic_slot(0)
 		elif kev.physical_keycode == KEY_E:
@@ -162,6 +165,9 @@ func _unhandled_input(event: InputEvent) -> void:
 func _handle_click(pos: Vector2, is_double: bool) -> void:
 	if _fullscreen_btn_rect.has_point(pos):
 		_toggle_fullscreen()
+		return
+	if _affix_btn_rect.has_point(pos):
+		_cycle_affixes()
 		return
 	for i in range(_diff_rects.size()):
 		if _diff_rects[i].has_point(pos):
@@ -191,6 +197,11 @@ func _handle_click(pos: Vector2, is_double: bool) -> void:
 		return
 	if _start_btn_rect.has_point(pos):
 		launch_selected_trial()
+
+
+func _cycle_affixes() -> void:
+	CombatStats.cycle_affix_preset()
+	SfxSynth.play(&"stagger_break" if not CombatStats.active_affixes.is_empty() else &"hit", 0.04, -3.0)
 
 
 func _toggle_fullscreen() -> void:
@@ -282,28 +293,31 @@ func _draw() -> void:
 		draw_circle(ep, er, Color(ec.r, ec.g, ec.b, 0.72 * tw))
 
 	# Ornamental Header Strip
-	draw_rect(Rect2(0.0, 0.0, 1280.0, 78.0), Color(0.03, 0.04, 0.09, 0.70))
+	draw_rect(Rect2(0.0, 0.0, 1280.0, 78.0), Color(0.03, 0.04, 0.09, 0.72))
 	draw_line(Vector2(56.0, 78.0), Vector2(1224.0, 78.0), Color(1.0, 0.84, 0.36, 0.45), 1.5)
 	draw_line(Vector2(56.0, 78.0), Vector2(460.0, 78.0), Color(0.28, 0.90, 1.0, 0.85), 2.5)
 
-	var title_txt := "PROJECT SPELLBREAKER  //  断法者"
-	draw_string(font, Vector2(58.0, 44.0), title_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color(0.02, 0.03, 0.06, 0.9))
-	draw_string(font, Vector2(56.0, 42.0), title_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color(1.0, 0.90, 0.38))
-	draw_string(font, Vector2(56.0, 66.0), "2D 横版跑轰 × MMO 团本机制试炼场  ·  无接触掉血  ·  三色读条  ·  圣物双槽构筑", HORIZONTAL_ALIGNMENT_LEFT, -1, 12.0, Color(0.76, 0.86, 0.98))
+	var title_txt := "PROJECT SPELLBREAKER  //  断法者 v1.0"
+	draw_string(font, Vector2(58.0, 44.0), title_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(0.02, 0.03, 0.06, 0.9))
+	draw_string(font, Vector2(56.0, 42.0), title_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(1.0, 0.90, 0.38))
+	draw_string(font, Vector2(56.0, 66.0), "2D 横版跑轰 × MMO 团本试炼场  ·  5 大 Boss · 2 槽圣物 · 大秘境词缀 · 死亡复盘", HORIZONTAL_ALIGNMENT_LEFT, -1, 11.8, Color(0.76, 0.86, 0.98))
+
+	# Clickable Mythic+ Affix Challenge pill ([V])
+	var has_af := not CombatStats.active_affixes.is_empty()
+	var af_col := Color(1.0, 0.62, 0.22) if has_af else Color(0.55, 0.68, 0.86)
+	var af_hov := _affix_btn_rect.has_point(mpos)
+	var af_bg := Color(0.18, 0.09, 0.04, 0.94 if af_hov else 0.88) if has_af else Color(0.06, 0.09, 0.16, 0.94 if af_hov else 0.86)
+	_draw_bevel_panel(_affix_btn_rect, af_bg, af_col, 1.8 if has_af else 1.4, true)
+	draw_string(font, _affix_btn_rect.position + Vector2(0.0, 23.0), "[V] " + CombatStats.get_affix_preset_label(), HORIZONTAL_ALIGNMENT_CENTER, _affix_btn_rect.size.x, 11.2, Color(1.0, 0.88, 0.44) if has_af else Color(0.80, 0.88, 0.98))
 
 	var is_fs := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN or DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
 	var fs_hov := _fullscreen_btn_rect.has_point(mpos)
 	_draw_bevel_panel(_fullscreen_btn_rect, Color(0.06, 0.10, 0.18, 0.94 if fs_hov else 0.86), Color(0.42, 0.88, 1.0, 0.8), 1.5, true)
-	draw_string(font, _fullscreen_btn_rect.position + Vector2(0.0, 24.0), "退出全屏" if is_fs else "全屏 [F11]", HORIZONTAL_ALIGNMENT_CENTER, _fullscreen_btn_rect.size.x, 11.5, Color(0.76, 0.94, 1.0))
+	draw_string(font, _fullscreen_btn_rect.position + Vector2(0.0, 23.0), "退出全屏" if is_fs else "全屏 [F11]", HORIZONTAL_ALIGNMENT_CENTER, _fullscreen_btn_rect.size.x, 11.5, Color(0.76, 0.94, 1.0))
 
-	if not CombatFeel.web_audio_unlocked:
-		var audio_pill := Rect2(578.0, 24.0, 306.0, 34.0)
-		_draw_bevel_panel(audio_pill, Color(0.12, 0.09, 0.03, 0.92), Color(1.0, 0.86, 0.30, 0.9), 1.5)
-		draw_string(font, audio_pill.position + Vector2(0.0, 22.0), "点击画面或按任意键激活网页音效", HORIZONTAL_ALIGNMENT_CENTER, audio_pill.size.x, 11.5, Color(1.0, 0.92, 0.48))
-
-	var pill := Rect2(1014.0, 22.0, 210.0, 38.0)
+	var pill := Rect2(1014.0, 22.0, 210.0, 36.0)
 	_draw_bevel_panel(pill, Color(0.05, 0.08, 0.15, 0.86), Color(0.35, 0.90, 0.72, 0.75), 1.5, true)
-	draw_string(font, pill.position + Vector2(0.0, 25.0), "累计通关  %d 次" % SaveManager.get_total_clears(), HORIZONTAL_ALIGNMENT_CENTER, pill.size.x, 14.5, Color(0.42, 0.96, 0.76))
+	draw_string(font, pill.position + Vector2(0.0, 24.0), "累计通关  %d 次" % SaveManager.get_total_clears(), HORIZONTAL_ALIGNMENT_CENTER, pill.size.x, 14.0, Color(0.42, 0.96, 0.76))
 
 	# Difficulty selectors
 	for i in range(3):

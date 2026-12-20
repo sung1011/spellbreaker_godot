@@ -78,6 +78,7 @@ func _ready() -> void:
 	cast_bar.speed_scale = float(diff["cast_speed_mult"])
 	add_child(cast_bar)
 	cast_bar.cast_started.connect(_on_cast_started)
+	cast_bar.cast_completed.connect(_on_base_cast_completed)
 	cast_bar.cast_completed.connect(_on_cast_completed)
 	cast_bar.cast_interrupted.connect(_on_cast_interrupted)
 	cast_bar.cast_interrupt_rejected.connect(_on_cast_interrupt_rejected)
@@ -259,6 +260,11 @@ func _on_cast_started(spell: SpellData) -> void:
 		SfxSynth.play(&"cast_interruptible", 0.04)
 	else:
 		SfxSynth.play(&"cast_uninterruptible", 0.04)
+
+
+func _on_base_cast_completed(spell: SpellData) -> void:
+	if spell != null and (spell.interruptible or spell.requires_stun_to_interrupt) and not (self is TrainingDummy):
+		CombatStats.record_missed_interrupt(display_name, spell.display_name)
 
 
 func _on_cast_completed(_spell: SpellData) -> void:

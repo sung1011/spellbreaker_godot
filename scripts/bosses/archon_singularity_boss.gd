@@ -226,8 +226,8 @@ func _spawn_singularity_tether() -> void:
 	var player := _get_player()
 	if get_parent() == null or player == null:
 		return
-	var init_dist := global_position.distance_to(player.global_position)
-	var break_dist := maxf(460.0, minf(init_dist + 180.0, 960.0))
+	var dist := global_position.distance_to(player.global_position)
+	var break_dist := clampf(maxf(460.0, dist + 180.0), 460.0, 860.0)
 	_active_tether = TetherLink.new()
 	_active_tether.setup(self, player, 4.2, break_dist, _scaled_damage(22.0))
 	get_parent().add_child(_active_tether)

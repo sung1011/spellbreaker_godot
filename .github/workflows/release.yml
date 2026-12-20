@@ -1,0 +1,111 @@
+name: Release Playable Builds (Web / Windows / Linux)
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Release tag name (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GODOT_VERSION: 4.4.1-stable
+      GODOT_TEMPLATE_DIR: 4.4.1.stable
+      GODOT_BIN: Godot_v4.4.1-stable_linux.x86_64
+      GODOT_TPZ: Godot_v4.4.1-stable_export_templates.tpz
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve Release Tag
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "tag=${{ github.event.inputs.tag_name }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Cache Godot 4.4.1 binary
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/godot
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
+
+      - name: Install Godot 4.4.1
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.local/godot
+          curl -fsSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/${GODOT_BIN}.zip" -o /tmp/godot.zip
+          unzip -o /tmp/godot.zip -d ~/.local/godot
+          chmod +x ~/.local/godot/${GODOT_BIN}
+
+      - name: Cache Godot 4.4.1 Export Templates
+        id: templates-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates/${{ env.GODOT_TEMPLATE_DIR }}
+          key: godot-templates-${{ env.GODOT_VERSION }}-web-win-linux
+
+      - name: Install Godot 4.4.1 Export Templates
+        if: steps.templates-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.local/share/godot/export_templates/${{ env.GODOT_TEMPLATE_DIR }}
+          curl -fsSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/${GODOT_TPZ}" -o /tmp/templates.tpz
+          unzip -o -j /tmp/templates.tpz \
+            "templates/version.txt" \
+            "templates/web_nothreads_release.zip" \
+            "templates/web_nothreads_debug.zip" \
+            "templates/windows_release_x86_64*.exe" \
+            "templates/linux_release.x86_64" \
+            -d ~/.local/share/godot/export_templates/${{ env.GODOT_TEMPLATE_DIR }}
+          rm -f /tmp/templates.tpz
+
+      - name: Import & Run Full Test Suite Gate
+        run: |
+          ~/.local/godot/${GODOT_BIN} --headless --path . --import
+          ~/.local/godot/${GODOT_BIN} --headless --path . res://tests/smoke_test.tscn
+          ~/.local/godot/${GODOT_BIN} --headless --path . res://tests/unit_tests.tscn
+
+      - name: Export & Package Web / Windows / Linux Archives
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          mkdir -p build/web build/windows build/linux dist
+          ~/.local/godot/${GODOT_BIN} --headless --path . --export-release "Web (HTML5)" build/web/index.html
+          ~/.local/godot/${GODOT_BIN} --headless --path . --export-release "Windows Desktop" build/windows/Spellbreaker.exe
+          ~/.local/godot/${GODOT_BIN} --headless --path . --export-release "Linux" build/linux/Spellbreaker.x86_64
+          chmod +x build/linux/Spellbreaker.x86_64
+
+          (cd build/web && zip -r "../../dist/Spellbreaker-${TAG}-Web-HTML5.zip" .)
+          (cd build/windows && zip -r "../../dist/Spellbreaker-${TAG}-Windows-x64.zip" .)
+          (cd build/linux && tar -czf "../../dist/Spellbreaker-${TAG}-Linux-x64.tar.gz" .)
+          ls -lh dist/
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist/* --clobber
+          else
+            gh release create "${TAG}" dist/* \
+              --title "Project Spellbreaker (${TAG})" \
+              --notes "## Project Spellbreaker (${TAG})
+
+          - **在线浏览器直接试玩（GitHub Pages）**：https://sung1011.github.io/spellbreaker_godot/
+          - **离线独立包**：下方附带 Web (HTML5) / Windows x64 / Linux x64 完整包（已通过全部 Godot 4.4 Headless 自动化测试）。
+          - **核心亮点**：5 大差异化 MMO 团本 Boss + 全 6 战连战、2 槽 \`.tres\` 圣物构筑、大秘境每日/自定义词缀（残暴/易爆/火山/重伤）、WarcraftLogs 风格死亡与战斗复盘、全键位自定义改键、WebGL2 2D Shader 与零接触掉血机制。" \
+              --generate-notes
+          fi

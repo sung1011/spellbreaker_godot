@@ -315,6 +315,13 @@ func _draw_mode_panel(font: Font) -> void:
 	_canvas.draw_string(font, stat_panel.position + Vector2(10.0, 17.0), "DPS: %.1f  用时: %.1fs  受击: %d  失误: %d" % [stats["dps"], stats["elapsed_time"], stats["times_damaged"], stats["mechanic_failures"]], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.38, 0.92, 1.0))
 	_canvas.draw_string(font, stat_panel.position + Vector2(10.0, 35.0), "打断:%d(%.0f%%) 压哨:%d 踩圈:%d 撞柱:%d 拉线:%d" % [stats["interrupts_succeeded"], stats["interrupt_rate"] * 100.0, stats["last_second_interrupts"], stats["soaks_completed"], stats["pillar_crashes"], stats["tethers_broken"]], HORIZONTAL_ALIGNMENT_LEFT, -1, 10.0, Color(1.0, 0.86, 0.38))
 
+	# Active Mythic+ Affixes strip
+	if not CombatStats.active_affixes.is_empty():
+		var af_panel := Rect2(910.0, 134.0, 350.0, 22.0)
+		_canvas.draw_rect(af_panel, Color(0.14, 0.07, 0.06, 0.88))
+		_canvas.draw_rect(af_panel, Color(1.0, 0.56, 0.22, 0.9), false, 1.2)
+		_canvas.draw_string(font, af_panel.position + Vector2(10.0, 15.0), "[V] 词缀: %s" % AffixConfig.format_affix_names(CombatStats.active_affixes), HORIZONTAL_ALIGNMENT_LEFT, 332.0, 10.5, Color(1.0, 0.78, 0.36))
+
 
 func _draw_controls_footer(font: Font) -> void:
 	var strip := Rect2(70.0, 686.0, 1140.0, 24.0)
@@ -330,7 +337,7 @@ func _draw_controls_footer(font: Font) -> void:
 		var chg := KeybindManager.get_action_key_label("charge")
 		var kik := KeybindManager.get_action_key_label("interrupt")
 		var spl := KeybindManager.get_action_key_label("cast_spell")
-		footer_txt = "%s/%s 移动 | %s 跳 | %s/左键 射击 | %s 冲锋 | %s/右键 踢青金 | %s 击晕破紫 | Tab 难度 | B 流派 | Esc 暂停与改键" % [ml, mr, jmp, sht, chg, kik, spl]
+		footer_txt = "%s/%s 移动 | %s 跳 | %s/左键 射击 | %s 冲锋 | %s/右键 踢青金 | %s 击晕破紫 | V 词缀 | Tab 难度 | B 流派 | Esc 暂停与改键" % [ml, mr, jmp, sht, chg, kik, spl]
 	_canvas.draw_string(
 		font,
 		strip.position + Vector2(0.0, 16.0),
@@ -353,12 +360,35 @@ func _draw_web_audio_hint(font: Font) -> void:
 func _draw_center_banner(font: Font) -> void:
 	if _banner_title.is_empty():
 		return
-	var box := Rect2(310.0, 224.0, 660.0, 186.0)
-	_draw_glass_panel(box, Color(0.35, 0.88, 1.0), 2.5, true)
-	_canvas.draw_string(font, box.position + Vector2(0.0, 54.0), _banner_title, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 26, Color(1.0, 0.90, 0.38))
-	_canvas.draw_string(font, box.position + Vector2(16.0, 92.0), _banner_sub, HORIZONTAL_ALIGNMENT_CENTER, box.size.x - 32.0, 13.5, Color.WHITE)
-	var s := CombatStats.get_summary()
-	var line1 := "战斗评分: [%s]   |   DPS: %.1f   |   用时: %.1fs   |   受击: %d" % [s["grade"], s["dps"], s["elapsed_time"], s["times_damaged"]]
-	var line2 := "打断率: %.0f%% (%d次, 压哨%d次)  |  击晕:%d  踩圈:%d  撞柱:%d  拉线:%d" % [s["interrupt_rate"] * 100.0, s["interrupts_succeeded"], s["last_second_interrupts"], s["stuns_landed"], s["soaks_completed"], s["pillar_crashes"], s["tethers_broken"]]
-	_canvas.draw_string(font, box.position + Vector2(16.0, 134.0), line1, HORIZONTAL_ALIGNMENT_CENTER, box.size.x - 32.0, 13, Color(0.42, 0.94, 1.0))
-	_canvas.draw_string(font, box.position + Vector2(16.0, 162.0), line2, HORIZONTAL_ALIGNMENT_CENTER, box.size.x - 32.0, 11.5, Color(1.0, 0.88, 0.42))
+	var is_death := _banner_title.contains("阵亡")
+	var recap_lines: Array[String] = CombatStats.get_death_recap(4) if is_death else CombatStats.get_combat_highlights()
+	var box_h := 178.0 + float(recap_lines.size()) * 21.0
+	var box := Rect2(260.0, 176.0, 760.0, box_h)
+	var border_col := Color(1.0, 0.34, 0.44) if is_death else Color(0.35, 0.88, 1.0)
+	_draw_glass_panel(box, border_col, 2.5, true)
+	_canvas.draw_string(font, box.position + Vector2(0.0, 42.0), _banner_title, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 25, Color(1.0, 0.44, 0.48) if is_death else Color(1.0, 0.90, 0.38))
+	_canvas.draw_string(font, box.position + Vector2(0.0, 74.0), _banner_sub, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 13.0, Color.WHITE)
+
+	var stats := CombatStats.get_summary()
+	var summary_line := "[%s|%s] 评级[%s] | %.1fs | DPS %.1f | 打断%.0f%%(压哨%d 漏断%d) | 机制:%d | 受击%d" % [
+		stats["difficulty_name"],
+		stats["talent_name"],
+		stats["grade"],
+		stats["elapsed_time"],
+		stats["dps"],
+		stats["interrupt_rate"] * 100.0,
+		stats["last_second_interrupts"],
+		stats["missed_interrupts"],
+		stats["soaks_completed"] + stats["pillar_crashes"] + stats["tethers_broken"],
+		stats["times_damaged"],
+	]
+	_canvas.draw_string(font, box.position + Vector2(0.0, 108.0), summary_line, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 11.2, Color(0.45, 0.94, 1.0))
+
+	# WarcraftLogs / Details!-style Recap sub-panel
+	var log_rect := Rect2(box.position.x + 28.0, box.position.y + 126.0, box.size.x - 56.0, box_h - 144.0)
+	_draw_glass_panel(log_rect, Color(border_col.r, border_col.g, border_col.b, 0.60), 1.2)
+	var header_txt := "死因复盘 // DEATH RECAP（最近关键承伤与漏断）" if is_death else "团本战斗复盘 // COMBAT LOG"
+	_canvas.draw_string(font, log_rect.position + Vector2(12.0, 18.0), header_txt, HORIZONTAL_ALIGNMENT_LEFT, log_rect.size.x - 24.0, 11.5, Color(1.0, 0.86, 0.36))
+	for i in range(recap_lines.size()):
+		var l_col := Color(1.0, 0.68, 0.72) if is_death else Color(0.84, 0.92, 1.0)
+		_canvas.draw_string(font, log_rect.position + Vector2(12.0, 40.0 + float(i) * 20.0), recap_lines[i], HORIZONTAL_ALIGNMENT_LEFT, log_rect.size.x - 24.0, 11.2, l_col)
