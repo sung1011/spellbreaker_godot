@@ -1,9 +1,21 @@
 extends Node
 ## MMO-style live combat telemetry, difficulty state, and post-encounter scorecard.
 
+const RELIC_PATHS: Array[String] = [
+	"res://data/relics/01_siphon_glyph.tres",
+	"res://data/relics/02_phase_nova.tres",
+	"res://data/relics/03_breaker_seal.tres",
+	"res://data/relics/04_chrono_loop.tres",
+	"res://data/relics/05_executioner_core.tres",
+	"res://data/relics/06_raid_warden.tres",
+]
+
 var difficulty_tier: int = DifficultyConfig.Tier.NORMAL
 var talent_spec: int = TalentBuild.Spec.BREAKER
 var pending_encounter_mode: int = -1
+
+var relic_catalog: Array[RelicData] = []
+var equipped_relics: Array[StringName] = [&"siphon_glyph", &"chrono_loop"]
 
 var encounter_active: bool = false
 var elapsed_time: float = 0.0
@@ -20,6 +32,7 @@ var mechanic_failures: int = 0
 
 
 func _ready() -> void:
+	_load_relic_catalog()
 	GameEvents.player_damage_dealt.connect(_on_player_damage_dealt)
 	GameEvents.player_interrupt_succeeded.connect(_on_interrupt_succeeded)
 	GameEvents.player_interrupt_whiffed.connect(_on_interrupt_whiffed)
@@ -27,6 +40,83 @@ func _ready() -> void:
 	GameEvents.player_stun_landed.connect(_on_stun_landed)
 	GameEvents.encounter_cleared.connect(func(_name: String) -> void: encounter_active = false)
 	GameEvents.player_died.connect(func() -> void: encounter_active = false)
+
+
+func _load_relic_catalog() -> void:
+	relic_catalog.clear()
+	for path: String in RELIC_PATHS:
+		var r := load(path) as RelicData
+		if r != null:
+			relic_catalog.append(r)
+
+
+func get_relic_by_id(relic_id: StringName) -> RelicData:
+	for r: RelicData in relic_catalog:
+		if r.relic_id == relic_id:
+			return r
+	return null
+
+
+func set_equipped_relics(slot0: StringName, slot1: StringName) -> void:
+	if relic_catalog.is_empty():
+		_load_relic_catalog()
+	var valid0 := slot0 if get_relic_by_id(slot0) != null else (relic_catalog[0].relic_id if relic_catalog.size() > 0 else &"")
+	var valid1 := slot1 if get_relic_by_id(slot1) != null else (relic_catalog[1].relic_id if relic_catalog.size() > 1 else &"")
+	if valid1 == valid0 and relic_catalog.size() > 1:
+		for r: RelicData in relic_catalog:
+			if r.relic_id != valid0:
+				valid1 = r.relic_id
+				break
+	equipped_relics = [valid0, valid1]
+
+
+func cycle_relic_slot(slot_idx: int) -> RelicData:
+	if relic_catalog.is_empty():
+		_load_relic_catalog()
+	if relic_catalog.is_empty():
+		return null
+	slot_idx = clampi(slot_idx, 0, 1)
+	var other_id: StringName = equipped_relics[1 - slot_idx]
+	var cur_id: StringName = equipped_relics[slot_idx]
+	var cur_i := 0
+	for i in range(relic_catalog.size()):
+		if relic_catalog[i].relic_id == cur_id:
+			cur_i = i
+			break
+	for step in range(1, relic_catalog.size() + 1):
+		var cand: RelicData = relic_catalog[(cur_i + step) % relic_catalog.size()]
+		if cand.relic_id != other_id:
+			equipped_relics[slot_idx] = cand.relic_id
+			return cand
+	return relic_catalog[cur_i]
+
+
+func get_equipped_relic_data() -> Array[RelicData]:
+	var out: Array[RelicData] = []
+	for rid: StringName in equipped_relics:
+		var r := get_relic_by_id(rid)
+		if r != null:
+			out.append(r)
+	return out
+
+
+func get_relic_effects() -> Dictionary:
+	var eff := {
+		"last_second_heal": 0.0,
+		"charge_landing_blast_damage": 0.0,
+		"shockwave_stagger_mult": 1.0,
+		"interrupt_spell_cdr": 0.0,
+		"high_hp_weapon_bonus": 0.0,
+		"mechanic_clear_heal": 0.0,
+	}
+	for r: RelicData in get_equipped_relic_data():
+		eff["last_second_heal"] += r.last_second_heal
+		eff["charge_landing_blast_damage"] += r.charge_landing_blast_damage
+		eff["shockwave_stagger_mult"] *= r.shockwave_stagger_mult
+		eff["interrupt_spell_cdr"] += r.interrupt_spell_cdr
+		eff["high_hp_weapon_bonus"] += r.high_hp_weapon_bonus
+		eff["mechanic_clear_heal"] += r.mechanic_clear_heal
+	return eff
 
 
 func _process(delta: float) -> void:
@@ -81,14 +171,17 @@ func record_player_hit() -> void:
 
 func record_soak_completed() -> void:
 	soaks_completed += 1
+	GameEvents.raid_mechanic_completed.emit(&"soak")
 
 
 func record_pillar_crash() -> void:
 	pillar_crashes += 1
+	GameEvents.raid_mechanic_completed.emit(&"pillar")
 
 
 func record_tether_broken() -> void:
 	tethers_broken += 1
+	GameEvents.raid_mechanic_completed.emit(&"tether")
 
 
 func record_mechanic_failure() -> void:

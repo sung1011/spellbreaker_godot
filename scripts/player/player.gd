@@ -183,6 +183,7 @@ func _ready() -> void:
 
 	GameEvents.player_interrupt_succeeded.connect(_on_interrupt_succeeded)
 	GameEvents.player_last_second_interrupt.connect(_on_last_second_interrupt)
+	GameEvents.raid_mechanic_completed.connect(_on_raid_mechanic_completed)
 	GameEvents.player_damaged.emit(health.current_hp, health.max_hp)
 
 
@@ -298,6 +299,7 @@ func _tick_timers(delta: float) -> void:
 		_afterimages.append({"pos": global_position, "alpha": 0.55})
 		if _charge_timer <= 0.0:
 			velocity.x *= 0.45
+			_trigger_charge_landing_blast()
 
 	hurtbox.invulnerable = (_hurt_iframe_timer > 0.0) or (_charge_timer > (CHARGE_DURATION - CHARGE_IFRAMES))
 
@@ -417,7 +419,9 @@ func _handle_actions() -> void:
 func _fire_primary_shot() -> void:
 	_shoot_timer = _active_shoot_interval
 	_muzzle_flash_timer = 0.06
-	var dmg := 12.0 * _active_bullet_dmg_mult * status.damage_buff_multiplier
+	var relic_eff := CombatStats.get_relic_effects()
+	var hp_bonus := (1.0 + float(relic_eff["high_hp_weapon_bonus"])) if health.get_ratio() >= 0.75 else 1.0
+	var dmg := 12.0 * _active_bullet_dmg_mult * hp_bonus * status.damage_buff_multiplier
 	var atk := CombatAttack.make(dmg, self, 2.5, false, 0.0, aim_dir * 40.0, &"player_shot")
 	var bullet := ProjectileBullet.new()
 	var muzzle := global_position + aim_dir * 22.0 + Vector2(0.0, -4.0)
@@ -442,8 +446,10 @@ func _on_spell_cast_completed(_spell: SpellData) -> void:
 	_spell_cd = _active_spell_cd_max
 	_shockwave_ring_timer = 0.35
 	_shockwave_ring_pos = global_position + Vector2(float(facing) * 28.0, 0.0)
+	var relic_eff := CombatStats.get_relic_effects()
 	var dmg := _spell_data.damage * status.damage_buff_multiplier
-	var atk := CombatAttack.make(dmg, self, _active_shockwave_stagger, true, _active_stun_duration, Vector2(float(facing) * 120.0, -80.0), &"arcane_shockwave")
+	var stagger_val := _active_shockwave_stagger * float(relic_eff["shockwave_stagger_mult"])
+	var atk := CombatAttack.make(dmg, self, stagger_val, true, _active_stun_duration, Vector2(float(facing) * 120.0, -80.0), &"arcane_shockwave")
 
 	# Direct AoE check against all enemy hurtboxes within radius (instant crisp shockwave)
 	var radius := _active_shockwave_radius
@@ -460,11 +466,36 @@ func _on_spell_cast_completed(_spell: SpellData) -> void:
 	CombatFeel.shake(8.0, 0.22)
 
 
+func _trigger_charge_landing_blast() -> void:
+	var relic_eff := CombatStats.get_relic_effects()
+	var blast_dmg := float(relic_eff["charge_landing_blast_damage"])
+	if blast_dmg <= 0.0:
+		return
+	var atk := CombatAttack.make(blast_dmg * status.damage_buff_multiplier, self, 14.0, false, 0.0, Vector2(float(facing) * 90.0, -40.0), &"phase_nova_blast")
+	var hit_any := false
+	for enemy in get_tree().get_nodes_in_group("enemies"):
+		if not is_instance_valid(enemy) or not (enemy is Node2D):
+			continue
+		if (enemy as Node2D).global_position.distance_to(global_position) <= 150.0:
+			var hb := enemy.get_node_or_null("HurtboxComponent") as HurtboxComponent
+			if hb != null:
+				hb.receive_hit(atk)
+				hit_any = true
+	CombatVfx.spawn_hit_sparks(global_position, Color(0.24, 0.90, 1.0))
+	if hit_any:
+		CombatFeel.spawn_text(global_position + Vector2(0.0, -48.0), "残影爆破!", Color(0.28, 0.92, 1.0), 1.05)
+
+
 func _on_interrupt_succeeded(target: Node2D, _spell_name: String) -> void:
 	# Core WoW/Action dopamine loop: restore a Charge + grant +25% damage buff for 3.0s
 	_kick_interrupted_cast = true
 	charge_ability.grant_charge(1)
 	status.apply_damage_buff(1.25, 3.0)
+	var relic_eff := CombatStats.get_relic_effects()
+	var cdr := float(relic_eff["interrupt_spell_cdr"])
+	if cdr > 0.0 and _spell_cd > 0.0:
+		_spell_cd = maxf(0.0, _spell_cd - cdr)
+		CombatFeel.spawn_text(global_position + Vector2(0.0, -96.0), "时序回流 -%.1fs 击晕CD" % cdr, Color(1.0, 0.88, 0.34), 0.98)
 	Input.start_joy_vibration(0, 0.35, 0.65, 0.16)
 	CombatFeel.spawn_text(global_position + Vector2(0.0, -62.0), "冲锋充能 +1! +25% 伤害", Color(0.35, 1.0, 0.72), 1.05)
 
@@ -492,7 +523,24 @@ func _trigger_interrupt_chain_lightning(origin_target: Node2D) -> void:
 
 func _on_last_second_interrupt(_target: Node2D, _spell_name: String) -> void:
 	status.apply_damage_buff(1.35, 4.0)
+	var relic_eff := CombatStats.get_relic_effects()
+	var heal_amt := float(relic_eff["last_second_heal"])
+	if heal_amt > 0.0 and not health.is_dead:
+		health.heal(heal_amt)
+		GameEvents.player_damaged.emit(health.current_hp, health.max_hp)
+		CombatFeel.spawn_text(global_position + Vector2(0.0, -104.0), "压哨虹吸 +%d HP!" % int(heal_amt), Color(0.35, 1.0, 0.72), 1.1)
 	CombatFeel.spawn_text(global_position + Vector2(0.0, -82.0), "压哨断法! +35% 伤害", Color(1.0, 0.92, 0.32), 1.2)
+
+
+func _on_raid_mechanic_completed(_kind: StringName) -> void:
+	if health.is_dead:
+		return
+	var relic_eff := CombatStats.get_relic_effects()
+	var heal_amt := float(relic_eff["mechanic_clear_heal"])
+	if heal_amt > 0.0:
+		health.heal(heal_amt)
+		GameEvents.player_damaged.emit(health.current_hp, health.max_hp)
+		CombatFeel.spawn_text(global_position + Vector2(0.0, -56.0), "机制守护 +%d HP" % int(heal_amt), Color(0.55, 0.95, 1.0), 1.05)
 
 
 func _on_hit_received(attack: CombatAttack) -> void:

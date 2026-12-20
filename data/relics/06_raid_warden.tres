@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="RelicData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/relic_data.gd" id="1_relic"]
+
+[resource]
+script = ExtResource("1_relic")
+relic_id = &"raid_warden"
+display_name = "机制守护徽章"
+short_name = "机制守护"
+description = "踩圈 / 撞柱 / 拉断连线成功回复 +10 HP"
+accent_color = Color(0.55, 0.92, 1, 1)
+mechanic_clear_heal = 10.0

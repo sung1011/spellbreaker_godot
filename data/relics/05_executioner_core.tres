@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="RelicData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/relic_data.gd" id="1_relic"]
+
+[resource]
+script = ExtResource("1_relic")
+relic_id = &"executioner_core"
+display_name = "高压超载核心"
+short_name = "高压核心"
+description = "血量 ≥75% 时主武器射击伤害 +20%"
+accent_color = Color(1, 0.46, 0.22, 1)
+high_hp_weapon_bonus = 0.2

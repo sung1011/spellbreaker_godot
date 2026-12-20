@@ -1,8 +1,8 @@
 class_name MainMenuController
 extends Control
-## High-craft Boss Rush Trial Hall Lobby loading EncounterConfig .tres files,
-## displaying atmospheric cathedral backdrop, Boss Portraits, SaveManager badge walls,
-## Mythic mechanic previews, and beveled 3x2 card layout.
+## High-craft Boss Rush Trial Hall Lobby (v0.95 + Visual Overhaul):
+## Atmospheric cathedral backdrop, framed Boss Portraits on all 7 EncounterConfig .tres cards (4+3 grid),
+## 2 clickable Relic Slots ([Q]/[E]), SaveManager badge walls, Mythic previews & F11 Fullscreen toggle.
 
 const ENCOUNTER_PATHS: Array[String] = [
 	"res://data/encounters/01_elite.tres",
@@ -10,7 +10,8 @@ const ENCOUNTER_PATHS: Array[String] = [
 	"res://data/encounters/03_vaelk.tres",
 	"res://data/encounters/04_ragg.tres",
 	"res://data/encounters/05_twins.tres",
-	"res://data/encounters/06_gauntlet.tres",
+	"res://data/encounters/06_archon.tres",
+	"res://data/encounters/07_gauntlet.tres",
 ]
 
 const PORTRAIT_PATHS: Array[String] = [
@@ -19,21 +20,23 @@ const PORTRAIT_PATHS: Array[String] = [
 	"res://assets/portraits/portrait_03_vaelk.png",
 	"res://assets/portraits/portrait_04_ragg.png",
 	"res://assets/portraits/portrait_05_twins.png",
-	"res://assets/portraits/portrait_06_gauntlet.png",
+	"res://assets/portraits/portrait_06_archon.png",
+	"res://assets/portraits/portrait_07_gauntlet.png",
 ]
 
 const TEX_LOBBY_BG := preload("res://assets/backgrounds/sanctum_lobby_bg.jpg")
 
 var encounters: Array[EncounterConfig] = []
-var selected_encounter_idx: int = 5
+var selected_encounter_idx: int = 6
 var _portraits: Array[Texture2D] = []
 var _diff_rects: Array[Rect2] = []
 var _talent_rects: Array[Rect2] = []
+var _relic_rects: Array[Rect2] = []
 var _card_rects: Array[Rect2] = []
-var _tutorial_btn_rect: Rect2 = Rect2(56.0, 622.0, 356.0, 54.0)
-var _start_btn_rect: Rect2 = Rect2(436.0, 622.0, 490.0, 54.0)
-var _training_btn_rect: Rect2 = Rect2(950.0, 622.0, 274.0, 54.0)
-var _fullscreen_btn_rect: Rect2 = Rect2(890.0, 24.0, 108.0, 44.0)
+var _tutorial_btn_rect: Rect2 = Rect2(56.0, 610.0, 356.0, 50.0)
+var _start_btn_rect: Rect2 = Rect2(436.0, 610.0, 490.0, 50.0)
+var _training_btn_rect: Rect2 = Rect2(950.0, 610.0, 274.0, 50.0)
+var _fullscreen_btn_rect: Rect2 = Rect2(900.0, 22.0, 102.0, 38.0)
 var _pulse: float = 0.0
 var _embers: Array[Dictionary] = []
 
@@ -78,17 +81,23 @@ func _init_embers() -> void:
 func _compute_layout() -> void:
 	_diff_rects.clear()
 	for i in range(3):
-		_diff_rects.append(Rect2(56.0 + float(i) * 196.0, 126.0, 184.0, 50.0))
+		_diff_rects.append(Rect2(56.0 + float(i) * 190.0, 96.0, 180.0, 42.0))
 
 	_talent_rects.clear()
 	for i in range(3):
-		_talent_rects.append(Rect2(666.0 + float(i) * 192.0, 126.0, 182.0, 50.0))
+		_talent_rects.append(Rect2(656.0 + float(i) * 192.0, 96.0, 184.0, 42.0))
+
+	_relic_rects.clear()
+	_relic_rects.append(Rect2(56.0, 148.0, 574.0, 36.0))
+	_relic_rects.append(Rect2(650.0, 148.0, 574.0, 36.0))
 
 	_card_rects.clear()
-	for i in range(6):
-		var col_idx := i % 3
-		var row_idx := i / 3
-		_card_rects.append(Rect2(56.0 + float(col_idx) * 396.0, 206.0 + float(row_idx) * 200.0, 376.0, 184.0))
+	# Top row: 4 cards (Elite, Boss 1, Boss 2, Boss 3)
+	for i in range(4):
+		_card_rects.append(Rect2(56.0 + float(i) * 296.0, 198.0, 280.0, 188.0))
+	# Bottom row: 3 flagship cards (Boss 4 Twins, Boss 5 Archon, Full 6-Stage Boss Rush)
+	for i in range(3):
+		_card_rects.append(Rect2(56.0 + float(i) * 396.0, 400.0, 376.0, 188.0))
 
 
 func _process(delta: float) -> void:
@@ -119,15 +128,19 @@ func _unhandled_input(event: InputEvent) -> void:
 			selected_encounter_idx = posmod(selected_encounter_idx + 1, encounters.size())
 			SfxSynth.play(&"hit", 0.04, -4.0)
 		elif kev.physical_keycode == KEY_UP or kev.physical_keycode == KEY_W:
-			selected_encounter_idx = posmod(selected_encounter_idx - 3, encounters.size())
+			selected_encounter_idx = posmod(selected_encounter_idx - 4, encounters.size())
 			SfxSynth.play(&"hit", 0.04, -4.0)
 		elif kev.physical_keycode == KEY_DOWN or kev.physical_keycode == KEY_S:
-			selected_encounter_idx = posmod(selected_encounter_idx + 3, encounters.size())
+			selected_encounter_idx = posmod(selected_encounter_idx + 4, encounters.size())
 			SfxSynth.play(&"hit", 0.04, -4.0)
 		elif kev.physical_keycode == KEY_TAB:
 			_select_difficulty(CombatStats.cycle_difficulty())
 		elif kev.physical_keycode == KEY_B:
 			_select_talent(CombatStats.cycle_talent())
+		elif kev.physical_keycode == KEY_Q:
+			_cycle_relic_slot(0)
+		elif kev.physical_keycode == KEY_E:
+			_cycle_relic_slot(1)
 		elif kev.physical_keycode == KEY_M:
 			SaveManager.set_setting("bgm_muted", not BgmSynth.muted)
 		elif kev.physical_keycode == KEY_T:
@@ -136,7 +149,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			launch_training_room()
 		elif kev.physical_keycode == KEY_ENTER or kev.physical_keycode == KEY_KP_ENTER or kev.physical_keycode == KEY_SPACE:
 			launch_selected_trial()
-		elif kev.physical_keycode >= KEY_1 and kev.physical_keycode <= KEY_6:
+		elif kev.physical_keycode >= KEY_1 and kev.physical_keycode <= KEY_7:
 			var idx := kev.physical_keycode - KEY_1
 			if idx < encounters.size():
 				selected_encounter_idx = idx
@@ -157,6 +170,10 @@ func _handle_click(pos: Vector2, is_double: bool) -> void:
 	for i in range(_talent_rects.size()):
 		if _talent_rects[i].has_point(pos):
 			_select_talent(i)
+			return
+	for i in range(_relic_rects.size()):
+		if _relic_rects[i].has_point(pos):
+			_cycle_relic_slot(i)
 			return
 	for i in range(mini(_card_rects.size(), encounters.size())):
 		if _card_rects[i].has_point(pos):
@@ -196,6 +213,12 @@ func _select_talent(spec: int) -> void:
 	SfxSynth.play(&"charge", 0.04, -3.0)
 
 
+func _cycle_relic_slot(slot_idx: int) -> void:
+	CombatStats.cycle_relic_slot(slot_idx)
+	SaveManager.save_relic_slots(CombatStats.equipped_relics[0], CombatStats.equipped_relics[1])
+	SfxSynth.play(&"cast_interruptible", 0.04, -3.0)
+
+
 func launch_tutorial() -> void:
 	CombatStats.pending_encounter_mode = ArenaController.EncounterMode.TUTORIAL
 	SaveManager.save_preferences(CombatStats.difficulty_tier, CombatStats.talent_spec)
@@ -221,28 +244,23 @@ func launch_selected_trial() -> void:
 
 
 func _draw_bevel_panel(rect: Rect2, fill_col: Color, border_col: Color, border_w: float = 1.6, corner_accent: bool = false) -> void:
-	# Drop shadow
 	draw_rect(Rect2(rect.position + Vector2(3.0, 4.0), rect.size), Color(0.01, 0.02, 0.05, 0.62))
-	# Main glass body
 	draw_rect(rect, fill_col)
-	# Subtle upper glass specular sheen
-	draw_rect(Rect2(rect.position.x + 1.0, rect.position.y + 1.0, rect.size.x - 2.0, minf(26.0, rect.size.y * 0.34)), Color(1.0, 1.0, 1.0, 0.045))
-	# Outer crisp frame
+	draw_rect(Rect2(rect.position.x + 1.0, rect.position.y + 1.0, rect.size.x - 2.0, minf(22.0, rect.size.y * 0.34)), Color(1.0, 1.0, 1.0, 0.045))
 	draw_rect(rect, border_col, false, border_w)
-	# Ornate metallic corner filigree brackets
 	if corner_accent:
 		var c := border_col.lightened(0.28)
-		var l := 10.0
+		var l := 9.0
 		var p := rect.position
 		var e := rect.end
-		draw_line(p, p + Vector2(l, 0.0), c, 2.5)
-		draw_line(p, p + Vector2(0.0, l), c, 2.5)
-		draw_line(Vector2(e.x, p.y), Vector2(e.x - l, p.y), c, 2.5)
-		draw_line(Vector2(e.x, p.y), Vector2(e.x, p.y + l), c, 2.5)
-		draw_line(Vector2(p.x, e.y), Vector2(p.x + l, e.y), c, 2.5)
-		draw_line(Vector2(p.x, e.y), Vector2(p.x, e.y - l), c, 2.5)
-		draw_line(e, e - Vector2(l, 0.0), c, 2.5)
-		draw_line(e, e - Vector2(0.0, l), c, 2.5)
+		draw_line(p, p + Vector2(l, 0.0), c, 2.2)
+		draw_line(p, p + Vector2(0.0, l), c, 2.2)
+		draw_line(Vector2(e.x, p.y), Vector2(e.x - l, p.y), c, 2.2)
+		draw_line(Vector2(e.x, p.y), Vector2(e.x, p.y + l), c, 2.2)
+		draw_line(Vector2(p.x, e.y), Vector2(p.x + l, e.y), c, 2.2)
+		draw_line(Vector2(p.x, e.y), Vector2(p.x, e.y - l), c, 2.2)
+		draw_line(e, e - Vector2(l, 0.0), c, 2.2)
+		draw_line(e, e - Vector2(0.0, l), c, 2.2)
 
 
 func _draw() -> void:
@@ -255,7 +273,6 @@ func _draw() -> void:
 	# Full-bleed Gothic Sanctum Key Art Backdrop
 	draw_texture_rect(TEX_LOBBY_BG, Rect2(0.0, 0.0, 1280.0, 720.0), false)
 
-	# Drifting luminous sanctuary embers
 	for e: Dictionary in _embers:
 		var ep: Vector2 = e["pos"]
 		var er: float = e["r"]
@@ -264,34 +281,29 @@ func _draw() -> void:
 		draw_circle(ep, er * 2.4, Color(ec.r, ec.g, ec.b, 0.14 * tw))
 		draw_circle(ep, er, Color(ec.r, ec.g, ec.b, 0.72 * tw))
 
-	# Top Ornamental Header Strip
-	draw_rect(Rect2(0.0, 0.0, 1280.0, 96.0), Color(0.03, 0.04, 0.09, 0.68))
-	draw_line(Vector2(56.0, 96.0), Vector2(1224.0, 96.0), Color(1.0, 0.84, 0.36, 0.45), 1.5)
-	draw_line(Vector2(56.0, 96.0), Vector2(460.0, 96.0), Color(0.28, 0.90, 1.0, 0.85), 2.5)
+	# Ornamental Header Strip
+	draw_rect(Rect2(0.0, 0.0, 1280.0, 78.0), Color(0.03, 0.04, 0.09, 0.70))
+	draw_line(Vector2(56.0, 78.0), Vector2(1224.0, 78.0), Color(1.0, 0.84, 0.36, 0.45), 1.5)
+	draw_line(Vector2(56.0, 78.0), Vector2(460.0, 78.0), Color(0.28, 0.90, 1.0, 0.85), 2.5)
 
-	# Title with deep drop shadow
 	var title_txt := "PROJECT SPELLBREAKER  //  断法者"
-	draw_string(font, Vector2(58.0, 56.0), title_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color(0.02, 0.03, 0.06, 0.9))
-	draw_string(font, Vector2(56.0, 54.0), title_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color(1.0, 0.90, 0.38))
-	draw_string(font, Vector2(56.0, 80.0), "2D 横版跑轰 × MMO 团本机制试炼场  ·  无接触掉血  ·  三色读条  ·  压哨断法", HORIZONTAL_ALIGNMENT_LEFT, -1, 12.5, Color(0.76, 0.86, 0.98))
+	draw_string(font, Vector2(58.0, 44.0), title_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color(0.02, 0.03, 0.06, 0.9))
+	draw_string(font, Vector2(56.0, 42.0), title_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color(1.0, 0.90, 0.38))
+	draw_string(font, Vector2(56.0, 66.0), "2D 横版跑轰 × MMO 团本机制试炼场  ·  无接触掉血  ·  三色读条  ·  圣物双槽构筑", HORIZONTAL_ALIGNMENT_LEFT, -1, 12.0, Color(0.76, 0.86, 0.98))
 
-	# Fullscreen toggle button & clear telemetry pill top-right
 	var is_fs := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN or DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
 	var fs_hov := _fullscreen_btn_rect.has_point(mpos)
 	_draw_bevel_panel(_fullscreen_btn_rect, Color(0.06, 0.10, 0.18, 0.94 if fs_hov else 0.86), Color(0.42, 0.88, 1.0, 0.8), 1.5, true)
-	draw_string(font, _fullscreen_btn_rect.position + Vector2(0.0, 27.0), "退出全屏" if is_fs else "全屏 [F11]", HORIZONTAL_ALIGNMENT_CENTER, _fullscreen_btn_rect.size.x, 12.0, Color(0.76, 0.94, 1.0))
+	draw_string(font, _fullscreen_btn_rect.position + Vector2(0.0, 24.0), "退出全屏" if is_fs else "全屏 [F11]", HORIZONTAL_ALIGNMENT_CENTER, _fullscreen_btn_rect.size.x, 11.5, Color(0.76, 0.94, 1.0))
 
 	if not CombatFeel.web_audio_unlocked:
-		var audio_pill := Rect2(564.0, 28.0, 308.0, 36.0)
+		var audio_pill := Rect2(578.0, 24.0, 306.0, 34.0)
 		_draw_bevel_panel(audio_pill, Color(0.12, 0.09, 0.03, 0.92), Color(1.0, 0.86, 0.30, 0.9), 1.5)
-		draw_string(font, audio_pill.position + Vector2(0.0, 23.0), "点击画面或按任意键激活网页音效", HORIZONTAL_ALIGNMENT_CENTER, audio_pill.size.x, 11.5, Color(1.0, 0.92, 0.48))
+		draw_string(font, audio_pill.position + Vector2(0.0, 22.0), "点击画面或按任意键激活网页音效", HORIZONTAL_ALIGNMENT_CENTER, audio_pill.size.x, 11.5, Color(1.0, 0.92, 0.48))
 
-	var pill := Rect2(1010.0, 24.0, 214.0, 44.0)
+	var pill := Rect2(1014.0, 22.0, 210.0, 38.0)
 	_draw_bevel_panel(pill, Color(0.05, 0.08, 0.15, 0.86), Color(0.35, 0.90, 0.72, 0.75), 1.5, true)
-	draw_string(font, pill.position + Vector2(0.0, 28.0), "累计通关  %d 次" % SaveManager.get_total_clears(), HORIZONTAL_ALIGNMENT_CENTER, pill.size.x, 15, Color(0.42, 0.96, 0.76))
-
-	draw_string(font, Vector2(56.0, 117.0), "◆ 难度分级  [Tab]", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.84, 0.90, 0.98))
-	draw_string(font, Vector2(666.0, 117.0), "◆ 流派专精  [B]", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.84, 0.90, 0.98))
+	draw_string(font, pill.position + Vector2(0.0, 25.0), "累计通关  %d 次" % SaveManager.get_total_clears(), HORIZONTAL_ALIGNMENT_CENTER, pill.size.x, 14.5, Color(0.42, 0.96, 0.76))
 
 	# Difficulty selectors
 	for i in range(3):
@@ -302,9 +314,9 @@ func _draw() -> void:
 		var col: Color = prof["color"]
 		var bg := Color(col.r * 0.24, col.g * 0.24, col.b * 0.28, 0.90) if active else Color(0.05, 0.07, 0.13, 0.86 if not hovered else 0.94)
 		_draw_bevel_panel(rect, bg, col if active else (col.darkened(0.3) if hovered else Color(0.28, 0.36, 0.52, 0.75)), 2.2 if active else 1.2, active)
-		draw_string(font, rect.position + Vector2(0.0, 22.0), "%s" % prof["name"], HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 14, col if active else Color.WHITE)
+		draw_string(font, rect.position + Vector2(0.0, 18.0), "%s [Tab]" % prof["name"] if active else "%s" % prof["name"], HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 13.0, col if active else Color.WHITE)
 		var sub := "HP %.1fx | 读条 %.2fx" % [prof["hp_mult"], prof["cast_speed_mult"]]
-		draw_string(font, rect.position + Vector2(0.0, 40.0), sub, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 10.5, Color(0.80, 0.86, 0.95))
+		draw_string(font, rect.position + Vector2(0.0, 34.0), sub, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 10.0, Color(0.80, 0.86, 0.95))
 
 	# Talent selectors
 	for i in range(3):
@@ -315,10 +327,24 @@ func _draw() -> void:
 		var col: Color = tprof["color"]
 		var bg := Color(col.r * 0.22, col.g * 0.22, col.b * 0.28, 0.90) if active else Color(0.05, 0.07, 0.13, 0.86 if not hovered else 0.94)
 		_draw_bevel_panel(rect, bg, col if active else (col.darkened(0.3) if hovered else Color(0.28, 0.36, 0.52, 0.75)), 2.2 if active else 1.2, active)
-		draw_string(font, rect.position + Vector2(0.0, 21.0), str(tprof["name"]), HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 13, col if active else Color.WHITE)
-		draw_string(font, rect.position + Vector2(4.0, 40.0), str(tprof["summary"]), HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 8.0, 9.5, Color(0.80, 0.86, 0.95))
+		draw_string(font, rect.position + Vector2(0.0, 18.0), str(tprof["name"]), HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 12.5, col if active else Color.WHITE)
+		draw_string(font, rect.position + Vector2(4.0, 34.0), str(tprof["summary"]), HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 8.0, 9.2, Color(0.80, 0.86, 0.95))
 
-	# 3x2 Data-Driven Encounter Cards WITH Framed Boss Portraits!
+	# 2 Clickable Relic Slots ([Q] / [E])
+	var equipped := CombatStats.get_equipped_relic_data()
+	var slot_keys := ["Q", "E"]
+	for i in range(2):
+		var rect: Rect2 = _relic_rects[i]
+		var relic: RelicData = equipped[i] if i < equipped.size() else null
+		var col := relic.accent_color if relic != null else Color(0.45, 0.55, 0.72)
+		var r_hov := rect.has_point(mpos)
+		_draw_bevel_panel(rect, Color(col.r * 0.14, col.g * 0.14, col.b * 0.18, 0.92 if r_hov else 0.86), col, 1.8, true)
+		var title_r := "◆ 圣物槽 %d [%s]：%s" % [i + 1, slot_keys[i], relic.display_name if relic != null else "空"]
+		var desc_r := relic.description if relic != null else "点击切换圣物"
+		draw_string(font, rect.position + Vector2(12.0, 23.0), title_r, HORIZONTAL_ALIGNMENT_LEFT, 245.0, 11.8, col)
+		draw_string(font, rect.position + Vector2(258.0, 23.0), desc_r, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 270.0, 11.0, Color(0.86, 0.92, 0.98))
+
+	# 4+3 Data-Driven Encounter Cards WITH Framed Boss Portraits!
 	var is_mythic := CombatStats.difficulty_tier == DifficultyConfig.Tier.MYTHIC
 	for i in range(mini(encounters.size(), _card_rects.size())):
 		var cfg: EncounterConfig = encounters[i]
@@ -333,48 +359,55 @@ func _draw() -> void:
 		if selected:
 			draw_rect(rect, Color(accent.r, accent.g, accent.b, 0.08))
 
-		# Framed Boss Portrait on left side of card
-		var port_rect := Rect2(rect.position + Vector2(12.0, 14.0), Vector2(88.0, 88.0))
+		# Framed Boss Portrait sized cleanly for both narrow (280px) & wide (376px) cards
+		var p_sz := 66.0 if rect.size.x < 320.0 else 86.0
+		var port_rect := Rect2(rect.position + Vector2(10.0, 12.0), Vector2(p_sz, p_sz))
 		if i < _portraits.size() and _portraits[i] != null:
 			draw_texture_rect(_portraits[i], port_rect, false)
 		draw_rect(port_rect, accent if selected else Color(0.45, 0.55, 0.72, 0.8), false, 2.0)
 
-		# Right-of-portrait metadata
-		var tx := port_rect.end.x + 12.0
-		var tw := rect.end.x - tx - 12.0
-		draw_string(font, Vector2(tx, rect.position.y + 26.0), "[%d] %s" % [i + 1, cfg.tag], HORIZONTAL_ALIGNMENT_LEFT, tw - 54.0, 11.0, accent)
-		draw_string(font, Vector2(tx, rect.position.y + 50.0), cfg.title, HORIZONTAL_ALIGNMENT_LEFT, tw - 54.0, 15.5, Color.WHITE)
-		draw_string(font, Vector2(tx, rect.position.y + 73.0), cfg.description, HORIZONTAL_ALIGNMENT_LEFT, tw, 10.2, Color(0.78, 0.85, 0.95))
+		var tx := port_rect.end.x + 10.0
+		var tw := rect.end.x - tx - 10.0
+		var is_narrow := rect.size.x < 320.0
+		draw_string(font, Vector2(tx, rect.position.y + 24.0), "[%d] %s" % [i + 1, cfg.tag], HORIZONTAL_ALIGNMENT_LEFT, tw - 48.0, 10.5, accent)
+		draw_string(font, Vector2(tx, rect.position.y + 50.0), cfg.title, HORIZONTAL_ALIGNMENT_LEFT, tw - 48.0 if not is_narrow else tw, 13.8 if is_narrow else 15.5, Color.WHITE)
+		var mech_y := rect.position.y + 114.0
+		if is_narrow:
+			draw_multiline_string(font, Vector2(rect.position.x + 12.0, rect.position.y + 94.0), cfg.description, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 24.0, 9.8, 2, Color(0.78, 0.85, 0.95))
+			mech_y = rect.position.y + 127.0
+		else:
+			draw_multiline_string(font, Vector2(tx, rect.position.y + 72.0), cfg.description, HORIZONTAL_ALIGNMENT_LEFT, tw, 10.2, 2, Color(0.78, 0.85, 0.95))
+			mech_y = rect.position.y + 118.0
 
 		if is_mythic and not cfg.mythic_note.is_empty():
-			draw_string(font, Vector2(tx, rect.position.y + 96.0), cfg.mythic_note, HORIZONTAL_ALIGNMENT_LEFT, tw, 10.0, Color(0.92, 0.50, 1.0))
+			draw_string(font, Vector2(rect.position.x + 12.0, mech_y), cfg.mythic_note, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 24.0, 9.8, Color(0.92, 0.50, 1.0))
 		elif not cfg.mechanic_tags.is_empty():
-			draw_string(font, Vector2(tx, rect.position.y + 96.0), "机制: " + " · ".join(cfg.mechanic_tags), HORIZONTAL_ALIGNMENT_LEFT, tw, 10.0, Color(0.58, 0.78, 0.96))
+			draw_string(font, Vector2(rect.position.x + 12.0, mech_y), "机制: " + " · ".join(cfg.mechanic_tags), HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 24.0, 9.8, Color(0.58, 0.78, 0.96))
 
 		# Saved Grade Medallion top-right
-		var badge_rect := Rect2(rect.end.x - 58.0, rect.position.y + 12.0, 46.0, 38.0)
+		var badge_rect := Rect2(rect.end.x - 52.0, rect.position.y + 10.0, 42.0, 34.0)
 		var cleared := bool(rec.get("cleared", false))
 		var grade := str(rec.get("best_grade", "-"))
 		var grade_col := _grade_color(grade) if cleared else Color(0.38, 0.44, 0.56)
 		draw_rect(badge_rect, Color(0.03, 0.05, 0.10, 0.95))
 		draw_rect(badge_rect, grade_col, false, 2.0)
-		draw_string(font, badge_rect.position + Vector2(0.0, 27.0), grade if cleared else "--", HORIZONTAL_ALIGNMENT_CENTER, badge_rect.size.x, 19, grade_col)
+		draw_string(font, badge_rect.position + Vector2(0.0, 24.0), grade if cleared else "--", HORIZONTAL_ALIGNMENT_CENTER, badge_rect.size.x, 17, grade_col)
 
 		# Record strip at bottom of card
-		var rec_y := rect.end.y - 46.0
-		draw_line(Vector2(rect.position.x + 12.0, rec_y - 10.0), Vector2(rect.end.x - 12.0, rec_y - 10.0), Color(0.28, 0.38, 0.56, 0.65), 1.0)
+		var rec_y := rect.end.y - 44.0
+		draw_line(Vector2(rect.position.x + 10.0, rec_y - 10.0), Vector2(rect.end.x - 10.0, rec_y - 10.0), Color(0.28, 0.38, 0.56, 0.65), 1.0)
 		if cleared:
 			var best_t := float(rec.get("best_time", 0.0))
 			var best_dps := float(rec.get("best_dps", 0.0))
 			var no_hit := bool(rec.get("no_hit_cleared", false))
-			var rec_line := "最快 %.1fs  |  DPS %.1f  |  通关 %d次" % [best_t, best_dps, int(rec.get("clears", 1))]
-			draw_string(font, Vector2(rect.position.x + 14.0, rec_y + 10.0), rec_line, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 28.0, 10.8, Color(0.45, 0.94, 1.0))
+			var rec_line := "最快 %.1fs | DPS %.1f | %d次" % [best_t, best_dps, int(rec.get("clears", 1))]
+			draw_string(font, Vector2(rect.position.x + 12.0, rec_y + 10.0), rec_line, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 24.0, 10.2, Color(0.45, 0.94, 1.0))
 			if no_hit:
-				draw_string(font, Vector2(rect.position.x + 14.0, rec_y + 30.0), "★ 零受击无伤徽章已达成", HORIZONTAL_ALIGNMENT_LEFT, -1, 10.8, Color(1.0, 0.88, 0.32))
+				draw_string(font, Vector2(rect.position.x + 12.0, rec_y + 30.0), "★ 零受击无伤徽章已达成", HORIZONTAL_ALIGNMENT_LEFT, -1, 10.2, Color(1.0, 0.88, 0.32))
 			else:
-				draw_string(font, Vector2(rect.position.x + 14.0, rec_y + 30.0), "最佳流派: %s" % str(rec.get("best_talent_name", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, 10.5, Color(0.72, 0.80, 0.92))
+				draw_string(font, Vector2(rect.position.x + 12.0, rec_y + 30.0), "最佳流派: %s" % str(rec.get("best_talent_name", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, 10.0, Color(0.72, 0.80, 0.92))
 		else:
-			draw_string(font, Vector2(rect.position.x + 14.0, rec_y + 16.0), "未通关 — 选中按 Enter 或双击开战", HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 28.0, 10.8, Color(0.58, 0.68, 0.82))
+			draw_string(font, Vector2(rect.position.x + 12.0, rec_y + 16.0), "未通关 — 选中按 Enter 或双击开战", HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 24.0, 10.2, Color(0.58, 0.68, 0.82))
 
 	# Bottom Stylized Action Bar Buttons
 	var tut_done := SaveManager.is_tutorial_completed()
@@ -382,21 +415,21 @@ func _draw() -> void:
 	var tut_hov := _tutorial_btn_rect.has_point(mpos)
 	_draw_bevel_panel(_tutorial_btn_rect, Color(tut_col.r * 0.16, tut_col.g * 0.16, tut_col.b * 0.16, 0.90 if tut_hov else 0.82), tut_col, 2.2, true)
 	var tut_lbl := "新手教学 [T]  (已完成 ✓)" if tut_done else "★ 3步新手教学 [T]  (推荐首次体验)"
-	draw_string(font, _tutorial_btn_rect.position + Vector2(0.0, 34.0), tut_lbl, HORIZONTAL_ALIGNMENT_CENTER, _tutorial_btn_rect.size.x, 13.5, tut_col)
+	draw_string(font, _tutorial_btn_rect.position + Vector2(0.0, 32.0), tut_lbl, HORIZONTAL_ALIGNMENT_CENTER, _tutorial_btn_rect.size.x, 13.5, tut_col)
 
 	var glow := 0.5 + 0.5 * sin(_pulse)
 	var btn_col := Color(0.24, 0.88, 1.0).lerp(Color(1.0, 0.86, 0.32), glow * 0.45)
 	var start_hov := _start_btn_rect.has_point(mpos)
 	_draw_bevel_panel(_start_btn_rect, Color(btn_col.r * 0.24, btn_col.g * 0.24, btn_col.b * 0.28, 0.96 if start_hov else 0.88), btn_col, 2.8, true)
 	var sel_title := encounters[selected_encounter_idx].title if not encounters.is_empty() else ""
-	draw_string(font, _start_btn_rect.position + Vector2(0.0, 34.0), "◆  进入试炼：%s  [Enter]" % sel_title, HORIZONTAL_ALIGNMENT_CENTER, _start_btn_rect.size.x, 15.0, Color.WHITE)
+	draw_string(font, _start_btn_rect.position + Vector2(0.0, 32.0), "◆  进入试炼：%s  [Enter]" % sel_title, HORIZONTAL_ALIGNMENT_CENTER, _start_btn_rect.size.x, 14.5, Color.WHITE)
 
 	var tr_col := Color(0.45, 0.92, 1.0)
 	var tr_hov := _training_btn_rect.has_point(mpos)
 	_draw_bevel_panel(_training_btn_rect, Color(0.08, 0.14, 0.24, 0.94 if tr_hov else 0.86), tr_col, 2.0, true)
-	draw_string(font, _training_btn_rect.position + Vector2(0.0, 34.0), "训练木桩房  [0]", HORIZONTAL_ALIGNMENT_CENTER, _training_btn_rect.size.x, 14.5, tr_col)
+	draw_string(font, _training_btn_rect.position + Vector2(0.0, 32.0), "训练木桩房  [0]", HORIZONTAL_ALIGNMENT_CENTER, _training_btn_rect.size.x, 14.0, tr_col)
 
-	draw_string(font, Vector2(56.0, 702.0), "方向键/鼠标 选关  |  1-6 直接开战  |  T 教学  |  0 木桩房  |  Tab 难度  |  B 流派  |  M 静音  |  战斗中 Esc 暂停", HORIZONTAL_ALIGNMENT_CENTER, 1168.0, 11.0, Color(0.68, 0.78, 0.92))
+	draw_string(font, Vector2(56.0, 692.0), "1-7 选关  |  Q/E 切圣物  |  Tab 难度  |  B 流派  |  T 教学  |  0 木桩  |  F11 全屏  |  战斗中 Esc 改键与设置", HORIZONTAL_ALIGNMENT_CENTER, 1168.0, 11.0, Color(0.68, 0.78, 0.92))
 
 
 func _grade_color(grade: String) -> Color:
