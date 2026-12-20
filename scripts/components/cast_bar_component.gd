@@ -9,6 +9,8 @@ signal cast_interrupted(spell: SpellData)
 signal cast_interrupt_rejected(spell: SpellData, reason: String)
 signal cast_cancelled(spell: SpellData)
 
+@export var speed_scale: float = 1.0
+
 var current_spell: SpellData = null
 var elapsed: float = 0.0
 var is_casting: bool = false
@@ -25,11 +27,12 @@ func _physics_process(delta: float) -> void:
 func tick(delta: float) -> void:
 	if delta <= 0.0 or not is_casting or current_spell == null:
 		return
-	elapsed += delta
+	var scaled_delta := delta * maxf(0.1, speed_scale)
+	elapsed += scaled_delta
 	var total := maxf(0.05, current_spell.cast_time)
 
 	if current_spell.is_channel:
-		_channel_tick_accum += delta
+		_channel_tick_accum += scaled_delta
 		var interval := maxf(0.05, current_spell.channel_tick_interval)
 		while _channel_tick_accum >= interval and elapsed <= total + 0.0001:
 			_channel_tick_accum -= interval

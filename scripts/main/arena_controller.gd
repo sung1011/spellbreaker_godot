@@ -1,7 +1,7 @@
 class_name ArenaController
 extends Node2D
 
-enum EncounterMode { ELITE_ONLY, BOSS_ONLY, GAUNTLET }
+enum EncounterMode { ELITE_ONLY, BOSS_ONLY, GAUNTLET, VAELK_ONLY }
 
 const FLOOR_Y := 638.0
 const ARENA_W := 1280.0
@@ -13,6 +13,8 @@ var _hud: CombatHUD
 var _entities_root: Node2D
 var _p2_platforms: Array[StaticBody2D] = []
 var _p2_platforms_active: bool = false
+var _pillars: Array[ArenaPillar] = []
+var _pillars_active: bool = false
 
 var _current_mode: EncounterMode = EncounterMode.GAUNTLET
 var _gauntlet_stage: int = 0
@@ -31,6 +33,8 @@ func _ready() -> void:
 	_player = PlayerController.new()
 	_player.name = "Player"
 	_entities_root.add_child(_player)
+
+	_build_sanctum_pillars()
 
 	_hud = CombatHUD.new()
 	_hud.name = "CombatHUD"
@@ -53,7 +57,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif key_ev.physical_keycode == KEY_2:
 			_start_mode(EncounterMode.BOSS_ONLY)
 		elif key_ev.physical_keycode == KEY_3:
+			_start_mode(EncounterMode.VAELK_ONLY)
+		elif key_ev.physical_keycode == KEY_4:
 			_start_mode(EncounterMode.GAUNTLET)
+		elif key_ev.physical_keycode == KEY_TAB:
+			var new_tier := CombatStats.cycle_difficulty()
+			var prof := DifficultyConfig.get_profile(new_tier)
+			_start_mode(_current_mode)
+			CombatFeel.spawn_text(Vector2(640.0, 210.0), "难度切换: [%s]" % prof["name"], prof["color"], 1.45)
 	if event.is_action_pressed("restart"):
 		_start_mode(_current_mode)
 
@@ -88,6 +99,26 @@ func _build_arena_geometry() -> void:
 	_p2_platforms.append(_add_solid_rect(Vector2(310.0, 448.0), Vector2(210.0, 16.0), true))
 	_p2_platforms.append(_add_solid_rect(Vector2(970.0, 448.0), Vector2(210.0, 16.0), true))
 	_set_p2_platforms_enabled(false)
+
+
+func _build_sanctum_pillars() -> void:
+	for x_pos in [145.0, 1135.0]:
+		var pillar := ArenaPillar.new()
+		pillar.global_position = Vector2(x_pos, FLOOR_Y)
+		add_child(pillar)
+		_pillars.append(pillar)
+	_set_pillars_enabled(false)
+
+
+func _set_pillars_enabled(enabled: bool) -> void:
+	_pillars_active = enabled
+	for pillar in _pillars:
+		pillar.visible = enabled
+		pillar.set_physics_process(enabled)
+		if enabled:
+			pillar.reset_intact()
+		else:
+			pillar.is_intact = false
 
 
 func _add_solid_rect(center: Vector2, size: Vector2, one_way: bool) -> StaticBody2D:
@@ -128,17 +159,21 @@ func _start_mode(mode: EncounterMode) -> void:
 	_hud.clear_banner()
 	_clear_combat_nodes()
 	_set_p2_platforms_enabled(false)
-	_player.reset_for_encounter(Vector2(210.0, FLOOR_Y - 30.0))
+	_set_pillars_enabled(false)
+	_player.reset_for_encounter(Vector2(240.0, FLOOR_Y - 30.0))
 
 	match mode:
 		EncounterMode.ELITE_ONLY:
-			_hud.set_mode_label("精英小Boss试炼")
+			_hud.set_mode_label("精英试炼·奥术巡逻兵")
 			_spawn_elite()
 		EncounterMode.BOSS_ONLY:
-			_hud.set_mode_label("双阶段大Boss试炼")
+			_hud.set_mode_label("Boss 1·虚空织法者")
 			_spawn_major_boss()
+		EncounterMode.VAELK_ONLY:
+			_hud.set_mode_label("Boss 2·大裁判官瓦尔克")
+			_spawn_vaelk_boss()
 		EncounterMode.GAUNTLET:
-			_hud.set_mode_label("连战试炼 (1/2 精英热身)")
+			_hud.set_mode_label("全连战 (1/3 精英热身)")
 			_gauntlet_stage = 1
 			_spawn_elite()
 
@@ -148,7 +183,7 @@ func _spawn_elite() -> void:
 	elite.global_position = Vector2(960.0, FLOOR_Y - 38.0)
 	_entities_root.add_child(elite)
 	elite.defeated.connect(_on_enemy_defeated)
-	CombatFeel.spawn_text(Vector2(640.0, 260.0), "精英战：踢断青金读条，注意红框挥砍!", Color(0.45, 0.94, 1.0), 1.35)
+	CombatFeel.spawn_text(Vector2(640.0, 260.0), "精英战：踢断青金条，击晕破紫条!", Color(0.45, 0.94, 1.0), 1.35)
 
 
 func _spawn_major_boss() -> void:
@@ -156,7 +191,16 @@ func _spawn_major_boss() -> void:
 	boss.global_position = Vector2(1010.0, FLOOR_Y - 46.0)
 	_entities_root.add_child(boss)
 	boss.defeated.connect(_on_enemy_defeated)
-	CombatFeel.spawn_text(Vector2(640.0, 260.0), "大Boss：虚空织法者·艾尔德", Color(0.86, 0.52, 1.0), 1.45)
+	CombatFeel.spawn_text(Vector2(640.0, 260.0), "Boss 1：虚空织法者·艾尔德", Color(0.86, 0.52, 1.0), 1.45)
+
+
+func _spawn_vaelk_boss() -> void:
+	_set_pillars_enabled(true)
+	var vaelk := InquisitorVaelkBoss.new()
+	vaelk.global_position = Vector2(960.0, FLOOR_Y - 46.0)
+	_entities_root.add_child(vaelk)
+	vaelk.defeated.connect(_on_enemy_defeated)
+	CombatFeel.spawn_text(Vector2(640.0, 260.0), "Boss 2：大裁判官·瓦尔克（引冲锋撞立柱!）", Color(1.0, 0.86, 0.35), 1.45)
 
 
 func _on_enemy_defeated(enemy: EnemyBase) -> void:
@@ -164,7 +208,7 @@ func _on_enemy_defeated(enemy: EnemyBase) -> void:
 		return
 	if _current_mode == EncounterMode.GAUNTLET and _gauntlet_stage == 1 and enemy is ArcaneSentinel:
 		_gauntlet_stage = 2
-		_hud.set_mode_label("连战试炼 (2/2 双阶段大Boss)")
+		_hud.set_mode_label("全连战 (2/3 虚空织法者)")
 		_player.health.heal(45.0)
 		GameEvents.player_damaged.emit(_player.health.current_hp, _player.health.max_hp)
 		CombatFeel.spawn_text(_player.global_position + Vector2(0.0, -56.0), "+45 HP 恢复!", Color(0.35, 1.0, 0.65), 1.2)
@@ -173,9 +217,21 @@ func _on_enemy_defeated(enemy: EnemyBase) -> void:
 			if _current_mode == EncounterMode.GAUNTLET and _gauntlet_stage == 2 and not _player.health.is_dead:
 				_spawn_major_boss()
 		)
-	elif enemy is VoidWeaverBoss or _current_mode == EncounterMode.ELITE_ONLY:
+	elif _current_mode == EncounterMode.GAUNTLET and _gauntlet_stage == 2 and enemy is VoidWeaverBoss:
+		_gauntlet_stage = 3
+		_set_p2_platforms_enabled(false)
+		_hud.set_mode_label("全连战 (3/3 大裁判官瓦尔克)")
+		_player.health.heal(60.0)
+		GameEvents.player_damaged.emit(_player.health.current_hp, _player.health.max_hp)
+		CombatFeel.spawn_text(_player.global_position + Vector2(0.0, -56.0), "+60 HP 恢复! 最终 Boss 登场!", Color(1.0, 0.88, 0.35), 1.25)
+		var t2 := get_tree().create_timer(1.5)
+		t2.timeout.connect(func() -> void:
+			if _current_mode == EncounterMode.GAUNTLET and _gauntlet_stage == 3 and not _player.health.is_dead:
+				_spawn_vaelk_boss()
+		)
+	elif enemy is InquisitorVaelkBoss or enemy is VoidWeaverBoss or _current_mode == EncounterMode.ELITE_ONLY:
 		GameEvents.encounter_cleared.emit(enemy.display_name)
-		_hud.show_banner("试炼通过!", "已击败 %s — 按 R 重新挑战 或 1/2/3 切换试炼" % enemy.display_name)
+		_hud.show_banner("试炼通过!", "已击败 %s — 按 R 重开 / Tab 切难度 / 1-4 切试炼" % enemy.display_name)
 
 
 func _on_arena_phase_changed(new_phase: int) -> void:
@@ -184,7 +240,7 @@ func _on_arena_phase_changed(new_phase: int) -> void:
 
 
 func _on_player_died() -> void:
-	_hud.show_banner("你已阵亡", "按 R 立即重开当前试炼（观察红条躲避、冲锋踢断青金条）")
+	_hud.show_banner("你已阵亡", "按 R 重开 / Tab 切难度（观察红条躲避、冲锋踢青金条、击晕断紫条）")
 
 
 func _on_floating_text_requested(world_pos: Vector2, text: String, color: Color, scale_mult: float) -> void:

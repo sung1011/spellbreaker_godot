@@ -36,10 +36,13 @@ func _ready() -> void:
 	body_col.shape = body_rect
 	add_child(body_col)
 
+	var diff := CombatStats.get_difficulty_profile()
+	var scaled_hp := max_hp * float(diff["hp_mult"])
+
 	health = HealthComponent.new()
 	health.name = "HealthComponent"
-	health.max_hp = max_hp
-	health.current_hp = max_hp
+	health.max_hp = scaled_hp
+	health.current_hp = scaled_hp
 	add_child(health)
 	health.died.connect(_on_died)
 
@@ -61,6 +64,7 @@ func _ready() -> void:
 
 	cast_bar = CastBarComponent.new()
 	cast_bar.name = "CastBarComponent"
+	cast_bar.speed_scale = float(diff["cast_speed_mult"])
 	add_child(cast_bar)
 	cast_bar.cast_started.connect(_on_cast_started)
 	cast_bar.cast_completed.connect(_on_cast_completed)

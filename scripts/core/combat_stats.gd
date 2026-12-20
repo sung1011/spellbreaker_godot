@@ -1,5 +1,7 @@
 extends Node
-## MMO-style live combat telemetry and post-encounter scorecard (DPS, interrupt accuracy, last-second kicks, grade).
+## MMO-style live combat telemetry, difficulty state, and post-encounter scorecard.
+
+var difficulty_tier: int = DifficultyConfig.Tier.NORMAL
 
 var encounter_active: bool = false
 var elapsed_time: float = 0.0
@@ -9,6 +11,9 @@ var interrupts_whiffed: int = 0
 var last_second_interrupts: int = 0
 var stuns_landed: int = 0
 var times_damaged: int = 0
+var soaks_completed: int = 0
+var pillar_crashes: int = 0
+var mechanic_failures: int = 0
 
 
 func _ready() -> void:
@@ -26,6 +31,19 @@ func _process(delta: float) -> void:
 		elapsed_time += delta
 
 
+func set_difficulty(tier: int) -> void:
+	difficulty_tier = clampi(tier, DifficultyConfig.Tier.NORMAL, DifficultyConfig.Tier.MYTHIC)
+
+
+func cycle_difficulty() -> int:
+	difficulty_tier = DifficultyConfig.next_tier(difficulty_tier)
+	return difficulty_tier
+
+
+func get_difficulty_profile() -> Dictionary:
+	return DifficultyConfig.get_profile(difficulty_tier)
+
+
 func reset(start_immediately: bool = true) -> void:
 	encounter_active = start_immediately
 	elapsed_time = 0.0
@@ -35,10 +53,25 @@ func reset(start_immediately: bool = true) -> void:
 	last_second_interrupts = 0
 	stuns_landed = 0
 	times_damaged = 0
+	soaks_completed = 0
+	pillar_crashes = 0
+	mechanic_failures = 0
 
 
 func record_player_hit() -> void:
 	times_damaged += 1
+
+
+func record_soak_completed() -> void:
+	soaks_completed += 1
+
+
+func record_pillar_crash() -> void:
+	pillar_crashes += 1
+
+
+func record_mechanic_failure() -> void:
+	mechanic_failures += 1
 
 
 func _on_player_damage_dealt(amount: float, _is_bonus: bool) -> void:
@@ -81,11 +114,11 @@ func get_grade() -> String:
 		score += 2
 	elif get_interrupt_rate() >= 0.6:
 		score += 1
-	if times_damaged == 0:
+	if times_damaged == 0 and mechanic_failures == 0:
 		score += 2
-	elif times_damaged <= 2:
+	elif times_damaged <= 2 and mechanic_failures == 0:
 		score += 1
-	if last_second_interrupts >= 1:
+	if last_second_interrupts >= 1 or pillar_crashes >= 1 or soaks_completed >= 1:
 		score += 1
 
 	if score >= 4:
@@ -98,7 +131,10 @@ func get_grade() -> String:
 
 
 func get_summary() -> Dictionary:
+	var diff := get_difficulty_profile()
 	return {
+		"difficulty_tier": difficulty_tier,
+		"difficulty_name": diff["name"],
 		"elapsed_time": elapsed_time,
 		"total_damage": total_player_damage,
 		"dps": get_dps(),
@@ -108,5 +144,8 @@ func get_summary() -> Dictionary:
 		"last_second_interrupts": last_second_interrupts,
 		"stuns_landed": stuns_landed,
 		"times_damaged": times_damaged,
+		"soaks_completed": soaks_completed,
+		"pillar_crashes": pillar_crashes,
+		"mechanic_failures": mechanic_failures,
 		"grade": get_grade(),
 	}
