@@ -11,7 +11,7 @@ func _ready() -> void:
 
 
 func _run_all() -> void:
-	print("=== Project Spellbreaker v0.4 Headless Unit Tests ===")
+	print("=== Project Spellbreaker v0.5 Headless Unit Tests ===")
 	CombatStats.set_difficulty(DifficultyConfig.Tier.NORMAL)
 	CombatStats.set_talent(TalentBuild.Spec.TURRET)
 
@@ -25,6 +25,9 @@ func _run_all() -> void:
 	_run_test("TalentBuild: Breaker (3 charges), Turret (fast fire/move cast), Frost (wide heavy stun)", _test_talent_builds)
 	_run_test("SoakTower: Capture rewards Charge + Buff; expiry deals penalty & records failure", _test_soak_tower_mechanic)
 	_run_test("TetherLink: Pull beyond threshold snaps for Charge; expiry detonates for penalty", _test_tether_link_mechanic)
+	_run_test("SaveManager: Persistent JSON roundtrip, best grade/time, no-hit badge & difficulty isolation", _test_save_manager_persistence)
+	await _run_async_test("UI Smoke: MainMenu Trial Hall boots 5 encounter cards & badge wall", _test_main_menu_smoke)
+	await _run_async_test("UI Smoke: PauseOverlay toggles SceneTree pause cleanly", _test_pause_overlay_smoke)
 	await _run_async_test("Integration: ArcaneSentinel purple cast + Player charges & last-second +35% buff", _test_v02_integration)
 	await _run_async_test("Integration: Inquisitor Vaelk 3-phase transitions, Pillar Charge Crash, Priest + Purple dual-control & Heroic scaling", _test_vaelk_and_difficulty_integration)
 	await _run_async_test("Integration: Flamecaller Ragg P2, EmberImp purple extinguish, Tether snap & Breaker Chain Lightning", _test_ragg_and_breaker_integration)
@@ -393,4 +396,92 @@ func _test_ragg_and_breaker_integration() -> void:
 	_assert_true(ragg.stagger.current_stagger <= ragg_stagger_before - 20.0 or ragg.stagger.is_staggered, "Extinguishing EmberImp transfers 20 stagger to Ragg")
 
 	arena.queue_free()
+	await get_tree().process_frame
+
+
+func _test_save_manager_persistence() -> void:
+	var orig_path := SaveManager.save_path
+	var tmp_path := "user://test_spellbreaker_v05.json"
+	SaveManager.save_path = tmp_path
+	SaveManager.clear_all_records(true)
+
+	# 1. First clear on Normal (Grade B, 45.0s, 1 hit)
+	var r1 := SaveManager.record_encounter_clear("vaelk", {
+		"difficulty_tier": DifficultyConfig.Tier.NORMAL,
+		"grade": "B",
+		"elapsed_time": 45.0,
+		"dps": 72.0,
+		"interrupt_rate": 0.75,
+		"times_damaged": 1,
+		"mechanic_failures": 0,
+		"talent_name": "狂暴断法流",
+	})
+	_assert_true(bool(r1["is_new_best_grade"]) and bool(r1["is_new_best_time"]), "1st clear sets initial best grade & time")
+	_assert_true(not bool(r1["earned_no_hit_now"]), "Damaged clear must not grant no-hit badge")
+
+	# 2. Second clear on Normal (Grade S, 32.5s, 0 hits -> upgrades grade, time, and unlocks no-hit badge)
+	var r2 := SaveManager.record_encounter_clear("vaelk", {
+		"difficulty_tier": DifficultyConfig.Tier.NORMAL,
+		"grade": "S",
+		"elapsed_time": 32.5,
+		"dps": 98.0,
+		"interrupt_rate": 1.0,
+		"times_damaged": 0,
+		"mechanic_failures": 0,
+		"talent_name": "奥术炮台流",
+	})
+	_assert_true(bool(r2["is_new_best_grade"]) and bool(r2["is_new_best_time"]) and bool(r2["earned_no_hit_now"]), "2nd clear upgrades to S, faster time & no-hit")
+
+	# 3. Third worse clear (Grade C, 60s) must NOT overwrite best S / 32.5s / no-hit
+	var r3 := SaveManager.record_encounter_clear("vaelk", {
+		"difficulty_tier": DifficultyConfig.Tier.NORMAL,
+		"grade": "C",
+		"elapsed_time": 60.0,
+		"dps": 40.0,
+		"interrupt_rate": 0.5,
+		"times_damaged": 4,
+		"mechanic_failures": 1,
+		"talent_name": "冰霜控场流",
+	})
+	_assert_true(not bool(r3["is_new_best_grade"]) and not bool(r3["is_new_best_time"]), "Worse run must never downgrade saved bests")
+
+	# 4. Reload from disk and verify roundtrip + difficulty isolation
+	SaveManager.clear_all_records(false)
+	_assert_true(SaveManager.load_records(tmp_path), "JSON record file must reload cleanly")
+	var rec := SaveManager.get_record("vaelk", DifficultyConfig.Tier.NORMAL)
+	_assert_true(str(rec.get("best_grade", "")) == "S", "Reloaded best grade must remain S")
+	_assert_approx(float(rec.get("best_time", 0.0)), 32.5, 0.01, "Reloaded fastest time must remain 32.5s")
+	_assert_true(bool(rec.get("no_hit_cleared", false)) and int(rec.get("clears", 0)) == 3, "Reloaded clears=3 & no_hit=true")
+	_assert_true(SaveManager.get_record("vaelk", DifficultyConfig.Tier.HEROIC).is_empty(), "Heroic difficulty records must be isolated from Normal")
+
+	# Cleanup temp save file and restore SaveManager path
+	SaveManager.clear_all_records(true)
+	SaveManager.save_path = orig_path
+	SaveManager.load_records(orig_path)
+
+
+func _test_main_menu_smoke() -> void:
+	var menu_scene := load("res://scenes/main/main_menu.tscn") as PackedScene
+	_assert_true(menu_scene != null, "res://scenes/main/main_menu.tscn must load cleanly")
+	if menu_scene == null:
+		return
+	var menu := menu_scene.instantiate() as MainMenuController
+	add_child(menu)
+	await get_tree().process_frame
+	_assert_true(menu.ENCOUNTERS.size() == 5, "MainMenu must display all 5 Boss Rush encounter cards")
+	_assert_true(menu._diff_rects.size() == 3 and menu._talent_rects.size() == 3, "MainMenu must compute 3 difficulty & 3 talent selector boxes")
+	menu.queue_free()
+	await get_tree().process_frame
+
+
+func _test_pause_overlay_smoke() -> void:
+	var pause := PauseOverlay.new()
+	add_child(pause)
+	await get_tree().process_frame
+	_assert_true(not pause.is_open and not get_tree().paused, "PauseOverlay starts closed and unpaused")
+	pause.open_menu()
+	_assert_true(pause.is_open and get_tree().paused, "open_menu() opens PauseOverlay and pauses SceneTree")
+	pause.close_menu()
+	_assert_true(not pause.is_open and not get_tree().paused, "close_menu() closes PauseOverlay and resumes SceneTree")
+	pause.queue_free()
 	await get_tree().process_frame

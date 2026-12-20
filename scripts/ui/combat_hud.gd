@@ -192,10 +192,10 @@ func _draw_controls_footer(font: Font) -> void:
 	_canvas.draw_string(
 		font,
 		strip.position + Vector2(0.0, 16.0),
-		"A/D 移动 | Space 二段跳/S+Space下穿 | J/左键 射击 | Shift/K 充能冲锋 | L/右键 踢青金 | Q/U 击晕破紫 | Tab 难度 | B 流派",
+		"A/D 移动 | Space 二段跳/S+Space下穿 | J/左键 射击 | Shift/K 充能冲锋 | L/右键 踢青金 | Q/U 击晕破紫 | Tab 难度 | B 流派 | Esc 暂停",
 		HORIZONTAL_ALIGNMENT_CENTER,
 		strip.size.x,
-		10.5,
+		10.2,
 		Color(0.78, 0.84, 0.94)
 	)
 

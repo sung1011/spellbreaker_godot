@@ -1,0 +1,43 @@
+name: Godot 4.4 Headless Tests
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  headless-tests:
+    runs-on: ubuntu-latest
+    env:
+      GODOT_VERSION: 4.4.1-stable
+      GODOT_BIN: Godot_v4.4.1-stable_linux.x86_64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache Godot 4.4.1 binary
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/godot
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
+
+      - name: Install Godot 4.4.1
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.local/godot
+          curl -fsSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/${GODOT_BIN}.zip" -o /tmp/godot.zip
+          unzip -o /tmp/godot.zip -d ~/.local/godot
+          chmod +x ~/.local/godot/${GODOT_BIN}
+
+      - name: Import Godot project
+        run: ~/.local/godot/${GODOT_BIN} --headless --path . --import
+
+      - name: Run Smoke Tests (16 assertions)
+        run: ~/.local/godot/${GODOT_BIN} --headless --path . res://tests/smoke_test.tscn
+
+      - name: Run Unit & Integration Tests
+        run: ~/.local/godot/${GODOT_BIN} --headless --path . res://tests/unit_tests.tscn

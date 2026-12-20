@@ -10,6 +10,7 @@ const ARENA_H := 720.0
 var _camera: Camera2D
 var _player: PlayerController
 var _hud: CombatHUD
+var _pause_overlay: PauseOverlay
 var _entities_root: Node2D
 var _p2_platforms: Array[StaticBody2D] = []
 var _p2_platforms_active: bool = false
@@ -41,17 +42,34 @@ func _ready() -> void:
 	add_child(_hud)
 	_hud.bind_player(_player)
 
+	_pause_overlay = PauseOverlay.new()
+	_pause_overlay.name = "PauseOverlay"
+	add_child(_pause_overlay)
+	_pause_overlay.restart_requested.connect(func() -> void: _start_mode(_current_mode))
+	_pause_overlay.difficulty_cycled.connect(_on_cycle_difficulty)
+	_pause_overlay.talent_cycled.connect(_on_cycle_talent)
+	_pause_overlay.return_to_lobby_requested.connect(_return_to_lobby)
+
 	GameEvents.floating_text_requested.connect(_on_floating_text_requested)
 	GameEvents.camera_shake_requested.connect(_on_camera_shake_requested)
 	GameEvents.player_died.connect(_on_player_died)
 	GameEvents.arena_phase_changed.connect(_on_arena_phase_changed)
 
-	_start_mode(EncounterMode.GAUNTLET)
+	var initial_mode: EncounterMode = EncounterMode.GAUNTLET
+	if CombatStats.pending_encounter_mode >= 0:
+		initial_mode = CombatStats.pending_encounter_mode as EncounterMode
+		CombatStats.pending_encounter_mode = -1
+	_start_mode(initial_mode)
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key_ev := event as InputEventKey
+		if key_ev.physical_keycode == KEY_ESCAPE:
+			_pause_overlay.toggle_menu()
+			return
+		if _pause_overlay.is_open:
+			return
 		if key_ev.physical_keycode == KEY_1:
 			_start_mode(EncounterMode.ELITE_ONLY)
 		elif key_ev.physical_keycode == KEY_2:
@@ -63,17 +81,32 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif key_ev.physical_keycode == KEY_5:
 			_start_mode(EncounterMode.GAUNTLET)
 		elif key_ev.physical_keycode == KEY_TAB:
-			var new_tier := CombatStats.cycle_difficulty()
-			var prof := DifficultyConfig.get_profile(new_tier)
-			_start_mode(_current_mode)
-			CombatFeel.spawn_text(Vector2(640.0, 210.0), "难度切换: [%s]" % prof["name"], prof["color"], 1.45)
+			_on_cycle_difficulty()
 		elif key_ev.physical_keycode == KEY_B:
-			var new_spec := CombatStats.cycle_talent()
-			var t_prof := TalentBuild.get_profile(new_spec)
-			_player.apply_talent_profile(t_prof)
-			CombatFeel.spawn_text(_player.global_position + Vector2(0.0, -76.0), "流派切换: %s (%s)" % [t_prof["name"], t_prof["summary"]], t_prof["color"], 1.25)
-	if event.is_action_pressed("restart"):
+			_on_cycle_talent()
+	if not _pause_overlay.is_open and event.is_action_pressed("restart"):
 		_start_mode(_current_mode)
+
+
+func _on_cycle_difficulty() -> void:
+	var new_tier := CombatStats.cycle_difficulty()
+	var prof := DifficultyConfig.get_profile(new_tier)
+	SaveManager.save_preferences(CombatStats.difficulty_tier, CombatStats.talent_spec)
+	_start_mode(_current_mode)
+	CombatFeel.spawn_text(Vector2(640.0, 210.0), "难度切换: [%s]" % prof["name"], prof["color"], 1.45)
+
+
+func _on_cycle_talent() -> void:
+	var new_spec := CombatStats.cycle_talent()
+	var t_prof := TalentBuild.get_profile(new_spec)
+	SaveManager.save_preferences(CombatStats.difficulty_tier, CombatStats.talent_spec)
+	_player.apply_talent_profile(t_prof)
+	CombatFeel.spawn_text(_player.global_position + Vector2(0.0, -76.0), "流派切换: %s (%s)" % [t_prof["name"], t_prof["summary"]], t_prof["color"], 1.25)
+
+
+func _return_to_lobby() -> void:
+	get_tree().paused = false
+	get_tree().change_scene_to_file("res://scenes/main/main_menu.tscn")
 
 
 func _process(delta: float) -> void:
@@ -263,7 +296,30 @@ func _on_enemy_defeated(enemy: EnemyBase) -> void:
 		)
 	elif enemy is FlamecallerRaggBoss or enemy is InquisitorVaelkBoss or enemy is VoidWeaverBoss or _current_mode == EncounterMode.ELITE_ONLY:
 		GameEvents.encounter_cleared.emit(enemy.display_name)
-		_hud.show_banner("试炼通过!", "已击败 %s — 按 R 重开 / Tab 切难度 / B 切流派 / 1-5 切试炼" % enemy.display_name)
+		var rec_res := SaveManager.record_encounter_clear(_get_current_encounter_key(), CombatStats.get_summary())
+		var tags := PackedStringArray()
+		if bool(rec_res.get("is_new_best_grade", false)):
+			tags.append("★新最佳评级")
+		if bool(rec_res.get("is_new_best_time", false)):
+			tags.append("★新速通纪录")
+		if bool(rec_res.get("earned_no_hit_now", false)):
+			tags.append("★无伤徽章解锁")
+		var suffix := ("  " + " ".join(tags)) if not tags.is_empty() else ""
+		_hud.show_banner("试炼通过!" + suffix, "已击败 %s — 按 R 重开 / Esc 暂停与返回大厅" % enemy.display_name)
+
+
+func _get_current_encounter_key() -> String:
+	match _current_mode:
+		EncounterMode.ELITE_ONLY:
+			return "elite"
+		EncounterMode.BOSS_ONLY:
+			return "void_weaver"
+		EncounterMode.VAELK_ONLY:
+			return "vaelk"
+		EncounterMode.RAGG_ONLY:
+			return "ragg"
+		_:
+			return "gauntlet"
 
 
 func _on_arena_phase_changed(new_phase: int) -> void:

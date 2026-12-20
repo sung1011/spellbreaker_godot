@@ -3,6 +3,7 @@ extends Node
 
 var difficulty_tier: int = DifficultyConfig.Tier.NORMAL
 var talent_spec: int = TalentBuild.Spec.BREAKER
+var pending_encounter_mode: int = -1
 
 var encounter_active: bool = false
 var elapsed_time: float = 0.0
