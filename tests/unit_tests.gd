@@ -11,7 +11,8 @@ func _ready() -> void:
 
 
 func _run_all() -> void:
-	print("=== Project Spellbreaker v0.95 Headless Unit Tests ===")
+	print("=== Project Spellbreaker v1.0 Headless Unit Tests ===")
+	CombatStats.clear_affixes()
 	CombatStats.set_difficulty(DifficultyConfig.Tier.NORMAL)
 	CombatStats.set_talent(TalentBuild.Spec.TURRET)
 
@@ -30,6 +31,8 @@ func _run_all() -> void:
 	_run_test("CombatVfx & BgmSynth: Procedural particles/rings decay & 4-layer dynamic BGM", _test_vfx_and_bgm)
 	_run_test("v0.9 Juice & Shaders: Input buffers, streak pitch, slow-mo finisher, WebGL2 shaders & CJK font", _test_v09_juice_shaders_and_buffers)
 	_run_test("v0.95 Relics & Keybinds: 6 .tres Relics, 2-slot perk effects, KeybindManager remap & reset", _test_relics_and_keybinds)
+	_run_test("v1.0 Combat Log & Death Recap: Timestamped hit sources, missed interrupts & highlight summary", _test_combat_log_and_death_recap)
+	await _run_async_test("v1.0 Mythic+ Affixes: Daily seed, Tyrannical scaling, ExplosiveOrb, Volcanic & Grievous", _test_mythic_plus_affixes)
 	await _run_async_test("UI Smoke: MainMenu Trial Hall loads all 7 .tres EncounterConfigs & 2 Relic slots", _test_main_menu_smoke)
 	await _run_async_test("UI Smoke: PauseOverlay toggles SceneTree pause cleanly", _test_pause_overlay_smoke)
 	await _run_async_test("Integration: 3-Step Interactive Tutorial completes pass-through -> Kick Cyan -> Stun Purple", _test_tutorial_progression)
@@ -864,5 +867,74 @@ func _test_archon_boss_integration() -> void:
 	arena.queue_free()
 	await get_tree().process_frame
 	CombatStats.set_difficulty(DifficultyConfig.Tier.NORMAL)
+
+
+func _test_combat_log_and_death_recap() -> void:
+	CombatStats.reset(true)
+	CombatStats.elapsed_time = 12.5
+	CombatStats.record_missed_interrupt("奥术奇点", "奇点裁决")
+	CombatStats.elapsed_time = 13.2
+	CombatStats.record_player_hit(&"singularity_laser_wall", 24.0, 20.0)
+	CombatStats.elapsed_time = 14.0
+	CombatStats.record_player_hit(&"singularity_decree", 22.0, 0.0)
+	_assert_true(CombatStats.missed_interrupts == 1, "Missed interrupt counter increments to 1")
+	var recap := CombatStats.get_death_recap(4)
+	_assert_true(recap.size() == 3, "Death Recap returns all 3 critical events in chronological order")
+	_assert_true(recap[0].contains("漏断") and recap[0].contains("奇点裁决"), "Death Recap captures missed interrupt spell")
+	_assert_true(recap[1].contains("扫荡光墙") and recap[1].contains("-24"), "Death Recap maps attack_id to readable Chinese name")
+	_assert_true(recap[2].contains("阵亡"), "Final killing blow marks (阵亡) in Death Recap")
+	var hl := CombatStats.get_combat_highlights()
+	_assert_true(hl.size() >= 1 and hl[0].contains("漏断 1"), "Combat highlights report missed interrupt count")
+
+
+func _test_mythic_plus_affixes() -> void:
+	# 1. Deterministic Daily Affixes seed
+	var d1 := AffixConfig.get_daily_affixes({"year": 2026, "month": 12, "day": 20})
+	var d2 := AffixConfig.get_daily_affixes({"year": 2026, "month": 12, "day": 20})
+	_assert_true(d1.size() == 2 and d1[0] != d1[1], "Daily affixes always pick 2 distinct affixes")
+	_assert_true(d1 == d2, "Daily affixes are deterministic for a given date")
+
+	# 2. Tyrannical scales difficulty profile HP (+25%) & damage (+15%)
+	CombatStats.clear_affixes()
+	CombatStats.set_difficulty(DifficultyConfig.Tier.NORMAL)
+	var base_hp := float(CombatStats.get_difficulty_profile()["hp_mult"])
+	CombatStats.set_affixes([AffixConfig.Affix.TYRANNICAL, AffixConfig.Affix.EXPLOSIVE, AffixConfig.Affix.VOLCANIC, AffixConfig.Affix.GRIEVOUS])
+	var tyr_prof := CombatStats.get_difficulty_profile()
+	_assert_true(is_equal_approx(float(tyr_prof["hp_mult"]), base_hp * 1.25), "Tyrannical increases Boss HP multiplier by +25%")
+	_assert_true(is_equal_approx(float(tyr_prof["damage_mult"]), 1.15), "Tyrannical increases Enemy damage multiplier by +15%")
+
+	# 3. Live Arena affix tick spawns ExplosiveOrb, Volcanic TelegraphZone & Grievous bleed
+	var arena_scene := load("res://scenes/main/arena.tscn") as PackedScene
+	var arena := arena_scene.instantiate() as ArenaController
+	add_child(arena)
+	await get_tree().process_frame
+	arena._start_mode(ArenaController.EncounterMode.ELITE_ONLY)
+	await get_tree().process_frame
+
+	var player := arena.get_node("Entities/Player") as PlayerController
+	player.health.current_hp = 60.0 # Below 80% threshold -> triggers Grievous bleed
+	arena._affix_explosive_timer = 0.01
+	arena._affix_volcanic_timer = 0.01
+	arena._affix_grievous_timer = 0.01
+	arena._tick_mythic_plus_affixes(0.05)
+
+	var saw_orb := false
+	var saw_plume := false
+	for child in arena.get_node("Entities").get_children():
+		if child is ExplosiveOrb:
+			saw_orb = true
+		elif child is TelegraphZone:
+			saw_plume = true
+	_assert_true(saw_orb, "Explosive affix spawns ExplosiveOrb in Arena")
+	_assert_true(saw_plume, "Volcanic affix spawns TelegraphZone plume beneath player")
+	_assert_true(player.health.current_hp < 60.0, "Grievous affix bleeds player while below 80% HP")
+
+	# Verify .github/workflows/release.yml exists
+	_assert_true(FileAccess.file_exists("res://.github/workflows/release.yml"), "Automated GitHub Release workflow exists")
+
+	arena.queue_free()
+	await get_tree().process_frame
+	CombatStats.clear_affixes()
+
 
 

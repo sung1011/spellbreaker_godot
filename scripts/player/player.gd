@@ -555,7 +555,7 @@ func _on_hit_received(attack: CombatAttack) -> void:
 	var dealt := health.apply_damage(attack.damage)
 	if dealt <= 0.0:
 		return
-	CombatStats.record_player_hit()
+	CombatStats.record_player_hit(attack.tag, dealt, health.current_hp)
 	if cast_bar.is_casting:
 		cast_bar.force_cancel()
 	_hurt_iframe_timer = 0.75
