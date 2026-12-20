@@ -11,7 +11,7 @@ func _ready() -> void:
 
 
 func _run_all() -> void:
-	print("=== Project Spellbreaker v0.8 Headless Unit Tests ===")
+	print("=== Project Spellbreaker v0.9 Headless Unit Tests ===")
 	CombatStats.set_difficulty(DifficultyConfig.Tier.NORMAL)
 	CombatStats.set_talent(TalentBuild.Spec.TURRET)
 
@@ -28,6 +28,7 @@ func _run_all() -> void:
 	_run_test("SaveManager: Persistent JSON roundtrip, best grade/time, no-hit badge & difficulty isolation", _test_save_manager_persistence)
 	_run_test("Accessibility: Colorblind Okabe-Ito palette, SFX/BGM mute, screen-shake toggle & export_presets.cfg", _test_accessibility_and_release)
 	_run_test("CombatVfx & BgmSynth: Procedural particles/rings decay & 4-layer dynamic BGM", _test_vfx_and_bgm)
+	_run_test("v0.9 Juice & Shaders: Input buffers, streak pitch, slow-mo finisher, WebGL2 shaders & CJK font", _test_v09_juice_shaders_and_buffers)
 	await _run_async_test("UI Smoke: MainMenu Trial Hall loads all 6 .tres EncounterConfigs & badge wall", _test_main_menu_smoke)
 	await _run_async_test("UI Smoke: PauseOverlay toggles SceneTree pause cleanly", _test_pause_overlay_smoke)
 	await _run_async_test("Integration: 3-Step Interactive Tutorial completes pass-through -> Kick Cyan -> Stun Purple", _test_tutorial_progression)
@@ -706,3 +707,69 @@ func _test_tutorial_progression() -> void:
 	await get_tree().process_frame
 	SaveManager.save_path = orig_path
 	SaveManager.load_records(orig_path)
+
+
+func _test_v09_juice_shaders_and_buffers() -> void:
+	# 1. CombatFeel interrupt streak pitch escalation & reset
+	CombatFeel.reset_interrupt_streak()
+	_assert_true(CombatFeel.interrupt_streak == 0, "Interrupt streak resets to 0")
+	var s1 := CombatFeel.register_interrupt(false)
+	var p1 := CombatFeel.get_interrupt_pitch_scale()
+	var s2 := CombatFeel.register_interrupt(false)
+	var p2 := CombatFeel.get_interrupt_pitch_scale()
+	var s3 := CombatFeel.register_interrupt(true)
+	var p3 := CombatFeel.get_interrupt_pitch_scale()
+	_assert_true(s1 == 1 and s2 == 2 and s3 == 3, "Consecutive interrupts increment streak 1 -> 2 -> 3")
+	_assert_true(p2 > p1 and p3 > p2, "Interrupt streak pitch escalates smoothly")
+	CombatFeel.reset_interrupt_streak()
+
+	# 2. Slow-motion & zoom punch / screen flash signals
+	var got_zoom := [false]
+	var got_flash := [false]
+	var on_zoom := func(_d: float, _t: float) -> void: got_zoom[0] = true
+	var on_flash := func(_c: Color, _t: float) -> void: got_flash[0] = true
+	GameEvents.camera_zoom_punch_requested.connect(on_zoom)
+	GameEvents.screen_flash_requested.connect(on_flash)
+	CombatFeel.zoom_punch(0.06, 0.2)
+	CombatFeel.screen_flash(Color(1.0, 0.9, 0.3, 0.3), 0.2)
+	GameEvents.camera_zoom_punch_requested.disconnect(on_zoom)
+	GameEvents.screen_flash_requested.disconnect(on_flash)
+	_assert_true(got_zoom[0] and got_flash[0], "CombatFeel emits camera_zoom_punch_requested & screen_flash_requested")
+
+	# 3. Gamepad / Keyboard auto-detection
+	var joy_ev := InputEventJoypadButton.new()
+	joy_ev.pressed = true
+	joy_ev.button_index = JOY_BUTTON_A
+	CombatFeel._input(joy_ev)
+	_assert_true(CombatFeel.using_gamepad, "Gamepad button press switches CombatFeel.using_gamepad to true")
+	var key_ev := InputEventKey.new()
+	key_ev.pressed = true
+	key_ev.physical_keycode = KEY_D
+	CombatFeel._input(key_ev)
+	_assert_true(not CombatFeel.using_gamepad, "Keyboard press switches CombatFeel.using_gamepad back to false")
+
+	# 4. SfxSynth new v0.9 sounds
+	_assert_true(SfxSynth._streams.has(&"last_second_interrupt"), "SfxSynth registers last_second_interrupt chime")
+	_assert_true(SfxSynth._streams.has(&"boss_finisher"), "SfxSynth registers boss_finisher sub-drop chord")
+	SfxSynth.play_pitched(&"interrupt", 1.15, 0.01, -6.0)
+
+	# 5. WebGL2-compatible shaders & bundled CJK web font
+	var entity_sh := load("res://shaders/combat_entity.gdshader") as Shader
+	var tele_sh := load("res://shaders/telegraph_scan.gdshader") as Shader
+	_assert_true(entity_sh != null and not entity_sh.code.is_empty(), "combat_entity.gdshader loads cleanly")
+	_assert_true(tele_sh != null and not tele_sh.code.is_empty(), "telegraph_scan.gdshader loads cleanly")
+	_assert_true(FileAccess.file_exists("res://assets/fonts/spellbreaker_ui.otf"), "Compact CJK web font spellbreaker_ui.otf exists")
+	_assert_true(ThemeDB.fallback_font != null and ThemeDB.fallback_font.has_char(0x65AD), "Fallback font contains CJK glyph '断' (U+65AD)")
+
+	# 6. Player 0.14s action input buffer triggers Kick the instant cooldown finishes
+	var player := PlayerController.new()
+	add_child(player)
+	player.reset_for_encounter(Vector2(200.0, 500.0))
+	player._kick_cd = 0.05
+	player.queue_action_buffer(&"interrupt")
+	_assert_true(player._kick_buffer_timer > 0.10, "queue_action_buffer sets 0.14s kick buffer")
+	player._tick_timers(0.06)
+	player._handle_actions()
+	_assert_true(player._kick_visual_timer > 0.0 and player._kick_buffer_timer == 0.0, "Buffered interrupt kick fires immediately once cooldown clears")
+	player.queue_free()
+

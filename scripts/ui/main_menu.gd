@@ -20,6 +20,7 @@ var _card_rects: Array[Rect2] = []
 var _tutorial_btn_rect: Rect2 = Rect2(56.0, 622.0, 356.0, 52.0)
 var _start_btn_rect: Rect2 = Rect2(436.0, 622.0, 490.0, 52.0)
 var _training_btn_rect: Rect2 = Rect2(950.0, 622.0, 274.0, 52.0)
+var _fullscreen_btn_rect: Rect2 = Rect2(1118.0, 64.0, 106.0, 30.0)
 var _pulse: float = 0.0
 
 
@@ -67,6 +68,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var kev := event as InputEventKey
+		if kev.physical_keycode == KEY_F11:
+			_toggle_fullscreen()
+			return
 		if kev.physical_keycode == KEY_LEFT or kev.physical_keycode == KEY_A:
 			selected_encounter_idx = posmod(selected_encounter_idx - 1, encounters.size())
 			SfxSynth.play(&"hit", 0.04, -4.0)
@@ -102,6 +106,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _handle_click(pos: Vector2, is_double: bool) -> void:
+	if _fullscreen_btn_rect.has_point(pos):
+		_toggle_fullscreen()
+		return
 	for i in range(_diff_rects.size()):
 		if _diff_rects[i].has_point(pos):
 			_select_difficulty(i)
@@ -126,6 +133,14 @@ func _handle_click(pos: Vector2, is_double: bool) -> void:
 		return
 	if _start_btn_rect.has_point(pos):
 		launch_selected_trial()
+
+
+func _toggle_fullscreen() -> void:
+	var mode := DisplayServer.window_get_mode()
+	if mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 
 
 func _select_difficulty(tier: int) -> void:
@@ -180,7 +195,18 @@ func _draw() -> void:
 	# Header Title & Telemetry
 	draw_string(font, Vector2(56.0, 56.0), "PROJECT SPELLBREAKER  //  断法者", HORIZONTAL_ALIGNMENT_LEFT, -1, 28, Color(1.0, 0.88, 0.32))
 	draw_string(font, Vector2(56.0, 82.0), "2D 横版跑轰 × MMO 团本机制试炼场  |  无接触掉血 · 三色读条 · 压哨断法 · 多层充能", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.66, 0.78, 0.94))
-	draw_string(font, Vector2(920.0, 56.0), "累计通关: %d 次" % SaveManager.get_total_clears(), HORIZONTAL_ALIGNMENT_RIGHT, 304.0, 15, Color(0.38, 0.94, 0.72))
+	draw_string(font, Vector2(920.0, 52.0), "累计通关: %d 次" % SaveManager.get_total_clears(), HORIZONTAL_ALIGNMENT_RIGHT, 304.0, 15, Color(0.38, 0.94, 0.72))
+
+	var is_fs := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN or DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+	draw_rect(_fullscreen_btn_rect, Color(0.10, 0.14, 0.24, 0.92))
+	draw_rect(_fullscreen_btn_rect, Color(0.45, 0.86, 1.0, 0.85), false, 1.5)
+	draw_string(font, _fullscreen_btn_rect.position + Vector2(0.0, 20.0), "退出全屏" if is_fs else "全屏 [F11]", HORIZONTAL_ALIGNMENT_CENTER, _fullscreen_btn_rect.size.x, 11.5, Color(0.75, 0.94, 1.0))
+
+	if not CombatFeel.web_audio_unlocked:
+		var pill := Rect2(742.0, 64.0, 360.0, 30.0)
+		draw_rect(pill, Color(0.12, 0.10, 0.04, 0.92))
+		draw_rect(pill, Color(1.0, 0.86, 0.30, 0.9), false, 1.5)
+		draw_string(font, pill.position + Vector2(0.0, 20.0), "点击画面或按任意键激活网页音效", HORIZONTAL_ALIGNMENT_CENTER, pill.size.x, 11.5, Color(1.0, 0.92, 0.48))
 
 	draw_string(font, Vector2(56.0, 114.0), "难度选择  [Tab]", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.75, 0.82, 0.94))
 	draw_string(font, Vector2(666.0, 114.0), "流派天赋  [B]", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.75, 0.82, 0.94))

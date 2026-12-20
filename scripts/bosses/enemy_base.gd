@@ -18,10 +18,13 @@ var cast_bar: CastBarComponent
 var hurtbox: HurtboxComponent
 var world_cast_bar: WorldCastBar
 
+const ENTITY_SHADER := preload("res://shaders/combat_entity.gdshader")
+
 var _active_telegraphs: Array[TelegraphZone] = []
 var _hit_flash_timer: float = 0.0
 var _star_angle: float = 0.0
 var _player_ref: Node2D = null
+var _shader_mat: ShaderMaterial = null
 
 
 func _ready() -> void:
@@ -29,6 +32,11 @@ func _ready() -> void:
 	# Layer 3 = EnemyBody (4), Mask 1 = World ONLY (ZERO solid collision damage with player)
 	collision_layer = 4
 	collision_mask = 1
+
+	if ENTITY_SHADER != null:
+		_shader_mat = ShaderMaterial.new()
+		_shader_mat.shader = ENTITY_SHADER
+		material = _shader_mat
 
 	var body_col := CollisionShape2D.new()
 	var body_rect := RectangleShape2D.new()
@@ -134,6 +142,14 @@ func _tick_base_visuals(delta: float) -> void:
 	_hit_flash_timer = maxf(0.0, _hit_flash_timer - delta)
 	if status.is_stunned() or stagger.is_staggered:
 		_star_angle += delta * 5.0
+	if _shader_mat != null:
+		_shader_mat.set_shader_parameter("hit_flash", clampf(_hit_flash_timer / 0.08, 0.0, 1.0))
+		_shader_mat.set_shader_parameter("stagger_arc", 1.0 if stagger.is_staggered else 0.0)
+		if cast_bar != null and cast_bar.is_casting and cast_bar.current_spell != null:
+			_shader_mat.set_shader_parameter("cast_glow", clampf(0.35 + cast_bar.get_progress() * 0.65, 0.0, 1.0))
+			_shader_mat.set_shader_parameter("cast_color", cast_bar.current_spell.get_display_color(SaveManager.is_colorblind_palette()))
+		else:
+			_shader_mat.set_shader_parameter("cast_glow", 0.0)
 
 
 func _on_hit_received(attack: CombatAttack) -> void:
@@ -191,10 +207,17 @@ func _on_cast_completed(_spell: SpellData) -> void:
 func _on_cast_interrupted(spell: SpellData) -> void:
 	_cancel_all_telegraphs()
 	var is_last_sec := cast_bar.last_interrupt_was_last_second
-	SfxSynth.play(&"interrupt", 0.03, 3.5 if is_last_sec else 3.0)
+	var streak := CombatFeel.register_interrupt(is_last_sec)
+	var streak_pitch := CombatFeel.get_interrupt_pitch_scale()
+	SfxSynth.play_pitched(&"interrupt", streak_pitch, 0.02, 3.5 if is_last_sec else 3.0)
+	if is_last_sec:
+		SfxSynth.play_pitched(&"last_second_interrupt", streak_pitch, 0.01, 2.5)
 	CombatFeel.hitstop(0.095 if is_last_sec else 0.085, 0.04)
 	CombatFeel.shake(12.0 if is_last_sec else 10.5, 0.26)
-	var popup_text := "压哨打断!!" if is_last_sec else "INTERRUPT!"
+	CombatFeel.zoom_punch(0.065 if is_last_sec else 0.035, 0.24)
+	CombatFeel.screen_flash(Color(1.0, 0.92, 0.35, 0.36) if is_last_sec else Color(0.24, 0.90, 1.0, 0.22), 0.26)
+	var streak_tag := (" x%d连断" % streak) if streak >= 2 else ""
+	var popup_text := ("压哨打断!!" if is_last_sec else "INTERRUPT!") + streak_tag
 	var popup_col := Color(1.0, 0.95, 0.35) if is_last_sec else Color(1.0, 0.88, 0.25)
 	CombatFeel.spawn_text(global_position + Vector2(0.0, -body_size.y * 0.9 - 18.0), popup_text, popup_col, 1.65 if is_last_sec else 1.5)
 	if uses_stagger_bar and spell.stagger_on_interrupt > 0.0:
@@ -234,6 +257,8 @@ func _on_stagger_broken(duration: float) -> void:
 	SfxSynth.play(&"stagger_break", 0.02, 3.0)
 	CombatFeel.hitstop(0.09, 0.04)
 	CombatFeel.shake(11.0, 0.30)
+	CombatFeel.zoom_punch(0.05, 0.28)
+	CombatFeel.screen_flash(Color(1.0, 0.86, 0.28, 0.28), 0.28)
 	CombatVfx.spawn_stagger_break(global_position)
 	Input.start_joy_vibration(0, 0.45, 0.75, 0.22)
 	CombatFeel.spawn_text(global_position + Vector2(0.0, -body_size.y * 0.95), "破防! 1.5x 易伤 (%.0fs)" % duration, Color(1.0, 0.84, 0.25), 1.35)
@@ -246,8 +271,16 @@ func _on_stagger_recovered() -> void:
 func _on_died() -> void:
 	cast_bar.force_cancel()
 	_cancel_all_telegraphs()
-	SfxSynth.play(&"boss_defeat", 0.02, 2.0)
-	CombatFeel.hitstop(0.10, 0.05)
+	if is_main_boss:
+		SfxSynth.play(&"boss_finisher", 0.01, 2.5)
+		CombatFeel.hitstop(0.11, 0.05)
+		CombatFeel.slow_motion(0.42, 0.22)
+		CombatFeel.zoom_punch(0.075, 0.45)
+		CombatFeel.screen_flash(Color(0.38, 1.0, 0.72, 0.32), 0.38)
+		CombatVfx.spawn_stagger_break(global_position)
+	else:
+		SfxSynth.play(&"boss_defeat", 0.02, 2.0)
+		CombatFeel.hitstop(0.08, 0.06)
 	CombatFeel.shake(12.0, 0.35)
 	CombatFeel.spawn_text(global_position + Vector2(0.0, -40.0), "%s 击败!" % display_name, Color(0.4, 1.0, 0.72), 1.4)
 	defeated.emit(self)

@@ -7,6 +7,9 @@ var _mode_label: String = "连战试炼 (精英 -> 双阶段大Boss)"
 var _banner_title: String = ""
 var _banner_sub: String = ""
 var _canvas: Control = null
+var _flash_color: Color = Color(0.24, 0.9, 1.0, 0.0)
+var _flash_timer: float = 0.0
+var _flash_duration: float = 0.24
 
 
 func _ready() -> void:
@@ -18,6 +21,7 @@ func _ready() -> void:
 
 	GameEvents.boss_registered.connect(_on_boss_registered)
 	GameEvents.boss_unregistered.connect(_on_boss_unregistered)
+	GameEvents.screen_flash_requested.connect(_on_screen_flash_requested)
 
 
 func bind_player(player: PlayerController) -> void:
@@ -38,7 +42,15 @@ func clear_banner() -> void:
 	_banner_sub = ""
 
 
-func _process(_delta: float) -> void:
+func _on_screen_flash_requested(color: Color, duration: float) -> void:
+	_flash_color = color
+	_flash_duration = maxf(0.05, duration)
+	_flash_timer = _flash_duration
+
+
+func _process(delta: float) -> void:
+	if _flash_timer > 0.0:
+		_flash_timer = maxf(0.0, _flash_timer - delta)
 	if _canvas != null:
 		_canvas.queue_redraw()
 
@@ -58,11 +70,28 @@ func _on_canvas_draw() -> void:
 	if font == null:
 		return
 
+	_draw_screen_edge_flash()
 	_draw_player_panel(font)
 	_draw_boss_panel(font)
 	_draw_mode_panel(font)
 	_draw_controls_footer(font)
+	_draw_web_audio_hint(font)
 	_draw_center_banner(font)
+
+
+func _draw_screen_edge_flash() -> void:
+	if _flash_timer <= 0.0:
+		return
+	var frac := clampf(_flash_timer / maxf(0.01, _flash_duration), 0.0, 1.0)
+	var alpha := _flash_color.a * (frac * frac)
+	var edge := Color(_flash_color.r, _flash_color.g, _flash_color.b, alpha)
+	var border := Color(_flash_color.r, _flash_color.g, _flash_color.b, minf(0.95, alpha * 2.2))
+	var thickness := 26.0 * (0.65 + 0.35 * frac)
+	_canvas.draw_rect(Rect2(0.0, 0.0, 1280.0, thickness), edge)
+	_canvas.draw_rect(Rect2(0.0, 720.0 - thickness, 1280.0, thickness), edge)
+	_canvas.draw_rect(Rect2(0.0, thickness, thickness, 720.0 - thickness * 2.0), edge)
+	_canvas.draw_rect(Rect2(1280.0 - thickness, thickness, thickness, 720.0 - thickness * 2.0), edge)
+	_canvas.draw_rect(Rect2(2.0, 2.0, 1276.0, 716.0), border, false, 4.0)
 
 
 func _draw_player_panel(font: Font) -> void:
@@ -87,12 +116,13 @@ func _draw_player_panel(font: Font) -> void:
 		Color.WHITE
 	)
 
-	# 3 Cooldown skill boxes
+	# 3 Cooldown skill boxes (auto-switches between Keyboard/Mouse & Gamepad icons)
 	var cds := _player.get_cooldown_state()
+	var pad := CombatFeel.using_gamepad
 	var skills := [
-		{"name": "冲锋 %d/%d" % [cds["charge_cur"], cds["charge_cap"]], "key": "Shift/K", "cd": cds["charge_cd"], "max": cds["charge_max"], "col": Color(0.24, 0.85, 1.0), "ready": cds["charge_cur"] > 0},
-		{"name": "打断踢", "key": "L/右键", "cd": cds["kick_cd"], "max": cds["kick_max"], "col": Color(1.0, 0.84, 0.24), "ready": cds["kick_cd"] <= 0.0},
-		{"name": "击晕波", "key": "Q/U", "cd": cds["spell_cd"], "max": cds["spell_max"], "col": Color(0.72, 0.45, 1.0), "ready": cds["spell_cd"] <= 0.0},
+		{"name": "冲锋 %d/%d" % [cds["charge_cur"], cds["charge_cap"]], "key": ("B/RB" if pad else "Shift/K"), "cd": cds["charge_cd"], "max": cds["charge_max"], "col": Color(0.24, 0.85, 1.0), "ready": cds["charge_cur"] > 0},
+		{"name": "打断踢", "key": ("Y/LB" if pad else "L/右键"), "cd": cds["kick_cd"], "max": cds["kick_max"], "col": Color(1.0, 0.84, 0.24), "ready": cds["kick_cd"] <= 0.0},
+		{"name": "击晕波", "key": ("LT" if pad else "Q/U"), "cd": cds["spell_cd"], "max": cds["spell_max"], "col": Color(0.72, 0.45, 1.0), "ready": cds["spell_cd"] <= 0.0},
 	]
 
 	for i in skills.size():
@@ -125,15 +155,23 @@ func _draw_player_panel(font: Font) -> void:
 	_canvas.draw_rect(t_rect, Color(t_col.r, t_col.g, t_col.b, 0.85), false, 1.2)
 	_canvas.draw_string(font, t_rect.position + Vector2(6.0, 15.0), "[B] %s: %s" % [talent["short"], talent["summary"]], HORIZONTAL_ALIGNMENT_LEFT, 226.0, 10.0, t_col)
 
-	# Interrupt Damage Buff Bar
+	# Interrupt Damage Buff Bar + Consecutive Interrupt Streak Badge
 	var buff_rem: float = cds["buff_rem"]
+	var next_y := 105.0
 	if buff_rem > 0.0:
-		var b_rect := Rect2(base + Vector2(0.0, 105.0), Vector2(236.0, 16.0))
+		var b_rect := Rect2(base + Vector2(0.0, next_y), Vector2(236.0, 16.0))
 		var bonus_pct := int(roundf((cds["buff_mult"] - 1.0) * 100.0))
 		_canvas.draw_rect(b_rect, Color(0.1, 0.09, 0.04, 0.9))
 		_canvas.draw_rect(Rect2(b_rect.position, Vector2(b_rect.size.x * (buff_rem / cds["buff_max"]), b_rect.size.y)), Color(1.0, 0.82, 0.22))
 		_canvas.draw_rect(b_rect, Color(1.0, 0.95, 0.55), false, 1.5)
 		_canvas.draw_string(font, b_rect.position + Vector2(6.0, 12.5), "断法增伤 +%d%%  %.1fs" % [bonus_pct, buff_rem], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.06, 0.06, 0.08))
+		next_y += 22.0
+
+	if CombatFeel.interrupt_streak >= 2:
+		var st_rect := Rect2(base + Vector2(0.0, next_y), Vector2(138.0, 20.0))
+		_canvas.draw_rect(st_rect, Color(0.12, 0.09, 0.03, 0.9))
+		_canvas.draw_rect(st_rect, Color(1.0, 0.90, 0.32), false, 1.5)
+		_canvas.draw_string(font, st_rect.position + Vector2(8.0, 14.5), "★ 连断 x%d!" % CombatFeel.interrupt_streak, HORIZONTAL_ALIGNMENT_LEFT, -1, 11.5, Color(1.0, 0.92, 0.38))
 
 
 func _draw_boss_panel(font: Font) -> void:
@@ -243,17 +281,31 @@ func _draw_mode_panel(font: Font) -> void:
 
 
 func _draw_controls_footer(font: Font) -> void:
-	var strip := Rect2(85.0, 686.0, 1110.0, 24.0)
+	var strip := Rect2(70.0, 686.0, 1140.0, 24.0)
 	_canvas.draw_rect(strip, Color(0.05, 0.07, 0.12, 0.78))
+	var footer_txt := ""
+	if CombatFeel.using_gamepad:
+		footer_txt = "[手柄模式] 左摇杆 移动/瞄准 | A 跳跃 | X/RT 射击 | B/RB 冲锋 | Y/LB 踢青金 | LT 击晕破紫 | Start 重开 | F11 全屏 | Esc 暂停"
+	else:
+		footer_txt = "A/D 移动 | Space 跳/S+Space下穿 | J/左键 射击 | Shift/K 冲锋 | L/右键 踢青金 | Q/U 击晕破紫 | Tab 难度 | B 流派 | F11 全屏 | Esc 暂停"
 	_canvas.draw_string(
 		font,
 		strip.position + Vector2(0.0, 16.0),
-		"A/D 移动 | Space 二段跳/S+Space下穿 | J/左键 射击 | Shift/K 充能冲锋 | L/右键 踢青金 | Q/U 击晕破紫 | Tab 难度 | B 流派 | Esc 暂停",
+		footer_txt,
 		HORIZONTAL_ALIGNMENT_CENTER,
 		strip.size.x,
 		10.2,
 		Color(0.78, 0.84, 0.94)
 	)
+
+
+func _draw_web_audio_hint(font: Font) -> void:
+	if CombatFeel.web_audio_unlocked:
+		return
+	var pill := Rect2(440.0, 650.0, 400.0, 26.0)
+	_canvas.draw_rect(pill, Color(0.07, 0.10, 0.18, 0.92))
+	_canvas.draw_rect(pill, Color(1.0, 0.86, 0.30, 0.9), false, 1.5)
+	_canvas.draw_string(font, pill.position + Vector2(0.0, 17.5), "点击画面或按任意键激活网页音效与输入", HORIZONTAL_ALIGNMENT_CENTER, pill.size.x, 11.5, Color(1.0, 0.92, 0.48))
 
 
 func _draw_center_banner(font: Font) -> void:

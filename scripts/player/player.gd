@@ -8,8 +8,9 @@ const GRAVITY := 1560.0
 const MAX_FALL_SPEED := 860.0
 const JUMP_VELOCITY := -615.0
 const DOUBLE_JUMP_VELOCITY := -545.0
-const COYOTE_TIME := 0.10
-const JUMP_BUFFER_TIME := 0.10
+const COYOTE_TIME := 0.12
+const JUMP_BUFFER_TIME := 0.12
+const ACTION_BUFFER_TIME := 0.14
 
 const SHOOT_INTERVAL := 0.14
 const CHARGE_SPEED := 840.0
@@ -38,7 +39,15 @@ var free_mouse_aim: bool = false
 
 var _coyote_timer: float = 0.0
 var _jump_buffer_timer: float = 0.0
+var _charge_buffer_timer: float = 0.0
+var _kick_buffer_timer: float = 0.0
+var _spell_buffer_timer: float = 0.0
 var _jumps_left: int = 2
+var _was_on_floor: bool = false
+var _visual_scale: Vector2 = Vector2.ONE
+var _cape_points: Array[Vector2] = []
+var _djump_ring_timer: float = 0.0
+var _djump_ring_pos: Vector2 = Vector2.ZERO
 
 var _shoot_timer: float = 0.0
 var _charge_cd: float:
@@ -166,6 +175,16 @@ func apply_talent_profile(profile: Dictionary) -> void:
 		charge_ability.configure(&"charge", int(profile.get("max_charges", 2)), CHARGE_COOLDOWN)
 
 
+func queue_action_buffer(action_name: StringName) -> void:
+	match action_name:
+		&"charge":
+			_charge_buffer_timer = ACTION_BUFFER_TIME
+		&"interrupt":
+			_kick_buffer_timer = ACTION_BUFFER_TIME
+		&"cast_spell":
+			_spell_buffer_timer = ACTION_BUFFER_TIME
+
+
 func reset_for_encounter(spawn_pos: Vector2) -> void:
 	global_position = spawn_pos
 	velocity = Vector2.ZERO
@@ -173,12 +192,21 @@ func reset_for_encounter(spawn_pos: Vector2) -> void:
 	aim_dir = Vector2.RIGHT
 	apply_talent_profile(CombatStats.get_talent_profile())
 	_charge_timer = 0.0
+	_charge_buffer_timer = 0.0
+	_kick_buffer_timer = 0.0
+	_spell_buffer_timer = 0.0
 	_kick_cd = 0.0
 	_kick_visual_timer = 0.0
 	_kick_interrupted_cast = false
 	_spell_cd = 0.0
 	_hurt_iframe_timer = 0.0
+	_djump_ring_timer = 0.0
+	_visual_scale = Vector2.ONE
+	_was_on_floor = false
 	_jumps_left = 2
+	_cape_points.clear()
+	for _i in range(5):
+		_cape_points.append(spawn_pos + Vector2(-8.0, -8.0))
 	_lightning_arcs.clear()
 	cast_bar.force_cancel()
 	kick_hitbox.disarm()
@@ -209,6 +237,7 @@ func _physics_process(delta: float) -> void:
 		velocity.x = move_toward(velocity.x, 0.0, 1200.0 * delta)
 		velocity.y = minf(MAX_FALL_SPEED, velocity.y + GRAVITY * delta)
 		move_and_slide()
+		_update_cape_trail(delta)
 		queue_redraw()
 		return
 
@@ -217,6 +246,7 @@ func _physics_process(delta: float) -> void:
 	_handle_actions()
 	_apply_soft_enemy_separation(delta)
 	move_and_slide()
+	_update_visual_juice(delta)
 	queue_redraw()
 
 
@@ -226,12 +256,17 @@ func _tick_timers(delta: float) -> void:
 	_spell_cd = maxf(0.0, _spell_cd - delta)
 	_muzzle_flash_timer = maxf(0.0, _muzzle_flash_timer - delta)
 	_shockwave_ring_timer = maxf(0.0, _shockwave_ring_timer - delta)
+	_djump_ring_timer = maxf(0.0, _djump_ring_timer - delta)
+	_charge_buffer_timer = maxf(0.0, _charge_buffer_timer - delta)
+	_kick_buffer_timer = maxf(0.0, _kick_buffer_timer - delta)
+	_spell_buffer_timer = maxf(0.0, _spell_buffer_timer - delta)
 
 	if _kick_visual_timer > 0.0:
 		_kick_visual_timer -= delta
 		if _kick_visual_timer <= 0.0:
 			kick_hitbox.disarm()
 			if not _kick_interrupted_cast:
+				CombatFeel.reset_interrupt_streak()
 				GameEvents.player_interrupt_whiffed.emit()
 			_kick_interrupted_cast = false
 
@@ -240,14 +275,14 @@ func _tick_timers(delta: float) -> void:
 
 	if _charge_timer > 0.0:
 		_charge_timer = maxf(0.0, _charge_timer - delta)
-		_afterimages.append({"pos": global_position, "alpha": 0.55})
+		_afterimages.append({"pos": global_position, "facing": facing, "alpha": 0.62})
 		if _charge_timer <= 0.0:
 			velocity.x *= 0.45
 
 	hurtbox.invulnerable = (_hurt_iframe_timer > 0.0) or (_charge_timer > (CHARGE_DURATION - CHARGE_IFRAMES))
 
 	for i in range(_afterimages.size() - 1, -1, -1):
-		_afterimages[i]["alpha"] -= delta * 3.2
+		_afterimages[i]["alpha"] -= delta * 3.4
 		if _afterimages[i]["alpha"] <= 0.0:
 			_afterimages.remove_at(i)
 
@@ -255,6 +290,29 @@ func _tick_timers(delta: float) -> void:
 		_lightning_arcs[i]["timer"] -= delta
 		if _lightning_arcs[i]["timer"] <= 0.0:
 			_lightning_arcs.remove_at(i)
+
+
+func _update_visual_juice(delta: float) -> void:
+	var on_floor_now := is_on_floor()
+	if on_floor_now and not _was_on_floor:
+		# Crisp landing squash
+		_visual_scale = Vector2(1.22, 0.80)
+	_was_on_floor = on_floor_now
+	_visual_scale = _visual_scale.lerp(Vector2.ONE, clampf(delta * 16.0, 0.0, 1.0))
+	_update_cape_trail(delta)
+
+
+func _update_cape_trail(delta: float) -> void:
+	var shoulder := global_position + Vector2(-float(facing) * 10.0, -14.0)
+	if _cape_points.size() < 5:
+		_cape_points.clear()
+		for _i in range(5):
+			_cape_points.append(shoulder)
+	_cape_points[0] = shoulder
+	var wind := Vector2(-float(facing) * 65.0 - velocity.x * 0.28, 38.0 - velocity.y * 0.14)
+	for i in range(1, _cape_points.size()):
+		var target_pt: Vector2 = _cape_points[i - 1] + wind * 0.085
+		_cape_points[i] = _cape_points[i].lerp(target_pt, clampf(delta * 20.0, 0.0, 1.0))
 
 
 func _handle_aim_and_movement(delta: float) -> void:
@@ -307,10 +365,14 @@ func _handle_aim_and_movement(delta: float) -> void:
 			_coyote_timer = 0.0
 			_jump_buffer_timer = 0.0
 			_jumps_left = 1
+			_visual_scale = Vector2(0.82, 1.22)
 		elif _jumps_left > 0:
 			velocity.y = DOUBLE_JUMP_VELOCITY
 			_jump_buffer_timer = 0.0
 			_jumps_left -= 1
+			_visual_scale = Vector2(0.84, 1.20)
+			_djump_ring_timer = 0.22
+			_djump_ring_pos = global_position + Vector2(0.0, 22.0)
 
 	if Input.is_action_just_released("jump") and velocity.y < -120.0:
 		velocity.y *= 0.48
@@ -320,8 +382,17 @@ func _handle_aim_and_movement(delta: float) -> void:
 
 
 func _handle_actions() -> void:
+	# Record buffered inputs (0.14s queue eliminates dropped inputs during high-APM play)
+	if Input.is_action_just_pressed("charge"):
+		_charge_buffer_timer = ACTION_BUFFER_TIME
+	if Input.is_action_just_pressed("interrupt"):
+		_kick_buffer_timer = ACTION_BUFFER_TIME
+	if Input.is_action_just_pressed("cast_spell"):
+		_spell_buffer_timer = ACTION_BUFFER_TIME
+
 	# 1. Charge (multi-charge; can cancel own cast to dodge emergency mechanics)
-	if Input.is_action_just_pressed("charge") and charge_ability.can_use() and _charge_timer <= 0.0:
+	if _charge_buffer_timer > 0.0 and charge_ability.can_use() and _charge_timer <= 0.0:
+		_charge_buffer_timer = 0.0
 		if cast_bar.is_casting:
 			cast_bar.force_cancel()
 		charge_ability.consume()
@@ -329,17 +400,20 @@ func _handle_actions() -> void:
 		_charge_dir = (1.0 if dir > 0.0 else -1.0) if absf(dir) > 0.1 else float(facing)
 		facing = int(_charge_dir)
 		_charge_timer = CHARGE_DURATION
+		_visual_scale = Vector2(1.28, 0.78)
 		SfxSynth.play(&"charge", 0.04)
 		return
 
 	# 2. Interrupt Kick (fast, reactive)
-	if Input.is_action_just_pressed("interrupt") and _kick_cd <= 0.0:
+	if _kick_buffer_timer > 0.0 and _kick_cd <= 0.0:
+		_kick_buffer_timer = 0.0
 		if cast_bar.is_casting:
 			cast_bar.force_cancel()
 		_perform_interrupt_kick()
 
 	# 3. Cast Spell (Arcane Shockwave - Stun & Heavy Stagger)
-	if Input.is_action_just_pressed("cast_spell") and _spell_cd <= 0.0 and not cast_bar.is_casting and _charge_timer <= 0.0:
+	if _spell_buffer_timer > 0.0 and _spell_cd <= 0.0 and not cast_bar.is_casting and _charge_timer <= 0.0:
+		_spell_buffer_timer = 0.0
 		cast_bar.start_cast(_spell_data)
 		SfxSynth.play(&"cast_interruptible", 0.03, -4.0)
 
@@ -441,6 +515,7 @@ func _on_hit_received(attack: CombatAttack) -> void:
 	SfxSynth.play(&"player_hurt", 0.05, 1.5)
 	CombatFeel.hitstop(0.05, 0.08)
 	CombatFeel.shake(9.0, 0.24)
+	CombatFeel.screen_flash(Color(1.0, 0.22, 0.34, 0.34), 0.24)
 	Input.start_joy_vibration(0, 0.5, 0.8, 0.20)
 	CombatFeel.spawn_text(global_position + Vector2(0.0, -34.0), "-%d" % int(roundf(dealt)), Color(1.0, 0.32, 0.42), 1.1)
 	GameEvents.player_damaged.emit(health.current_hp, health.max_hp)
@@ -470,11 +545,23 @@ func _apply_soft_enemy_separation(delta: float) -> void:
 
 
 func _draw() -> void:
-	# Charge afterimages
+	# Stylized Charge afterimages with visor silhouette
 	for ghost in _afterimages:
 		var offset: Vector2 = ghost["pos"] - global_position
 		var a: float = ghost["alpha"]
-		draw_rect(Rect2(offset + Vector2(-14.0, -23.0), Vector2(28.0, 46.0)), Color(0.2, 0.85, 1.0, a * 0.45))
+		var gf: int = int(ghost.get("facing", facing))
+		draw_rect(Rect2(offset + Vector2(-14.0, -23.0), Vector2(28.0, 46.0)), Color(0.20, 0.88, 1.0, a * 0.42))
+		var g_vx := 2.0 if gf > 0 else -12.0
+		draw_rect(Rect2(offset + Vector2(g_vx, -17.0), Vector2(10.0, 6.0)), Color(1.0, 0.96, 0.62, a * 0.65))
+
+	# Double-jump thrust ring
+	if _djump_ring_timer > 0.0:
+		var dt := 1.0 - (_djump_ring_timer / 0.22)
+		var ring_off := _djump_ring_pos - global_position
+		var rw := lerpf(10.0, 34.0, dt)
+		var ra := clampf(1.0 - dt, 0.0, 1.0)
+		draw_line(ring_off + Vector2(-rw, 0.0), ring_off + Vector2(rw, 0.0), Color(0.35, 0.94, 1.0, ra * 0.9), 3.0)
+		draw_arc(ring_off, rw * 0.7, 0.0, TAU, 24, Color(0.75, 0.96, 1.0, ra * 0.65), 2.0)
 
 	# Breaker Chain Lightning arcs
 	for arc in _lightning_arcs:
@@ -494,6 +581,16 @@ func _draw() -> void:
 		draw_circle(ring_offset, r, Color(0.62, 0.34, 1.0, alpha * 0.16))
 		draw_arc(ring_offset, r, 0.0, TAU, 48, Color(0.75, 0.55, 1.0, alpha * 0.95), 4.0)
 
+	# Flowing cyber-cloak / scarf ribbon behind player
+	if _cape_points.size() >= 2:
+		var cape_col := Color(1.0, 0.86, 0.28) if status.damage_buff_remaining > 0.0 else (Color(0.82, 0.98, 1.0) if _charge_timer > 0.0 else Color(0.18, 0.68, 0.96))
+		for i in range(_cape_points.size() - 1):
+			var p0 := _cape_points[i] - global_position
+			var p1 := _cape_points[i + 1] - global_position
+			var frac := 1.0 - float(i) / float(_cape_points.size())
+			var w := lerpf(2.2, 8.5, frac)
+			draw_line(p0, p1, Color(cape_col.r, cape_col.g, cape_col.b, 0.88 * frac), w, true)
+
 	# Blink during hurt i-frames
 	if _hurt_iframe_timer > 0.0 and int(Time.get_ticks_msec() / 60) % 2 == 0:
 		return
@@ -507,22 +604,26 @@ func _draw() -> void:
 		var p := cast_bar.get_progress()
 		draw_arc(Vector2.ZERO, lerpf(38.0, 22.0, p), 0.0, TAU, 32, Color(0.72, 0.45, 1.0, 0.85), 2.5)
 
-	# Player body (stylized cyber-knight silhouette)
+	# Player body (stylized cyber-knight silhouette with landing/jump squash & stretch)
 	var body_col := Color(0.25, 0.82, 0.98) if not health.is_dead else Color(0.45, 0.48, 0.55)
 	if _charge_timer > 0.0:
 		body_col = Color(0.75, 0.98, 1.0)
-	draw_rect(Rect2(-14.0, -23.0, 28.0, 46.0), body_col)
-	draw_rect(Rect2(-14.0, -23.0, 28.0, 46.0), Color.WHITE, false, 2.0)
+	var bw := 28.0 * _visual_scale.x
+	var bh := 46.0 * _visual_scale.y
+	var body_rect := Rect2(-bw * 0.5, 23.0 - bh, bw, bh)
+	draw_rect(body_rect, body_col)
+	draw_rect(body_rect, Color.WHITE, false, 2.0)
 
 	# Glowing visor indicating facing direction
-	var visor_x := 2.0 if facing > 0 else -12.0
-	draw_rect(Rect2(visor_x, -17.0, 10.0, 6.0), Color(1.0, 0.95, 0.55))
+	var visor_x := (2.0 if facing > 0 else -12.0) * _visual_scale.x
+	var visor_y := 23.0 - bh + 6.0 * _visual_scale.y
+	draw_rect(Rect2(visor_x, visor_y, 10.0 * _visual_scale.x, 6.0 * _visual_scale.y), Color(1.0, 0.95, 0.55))
 
 	# Arm cannon pointing in aim_dir
 	var gun_end := aim_dir * 22.0 + Vector2(0.0, -4.0)
 	draw_line(Vector2(0.0, -4.0), gun_end, Color(0.88, 0.95, 1.0), 5.0)
 	if _muzzle_flash_timer > 0.0:
-		draw_circle(gun_end, 7.0, Color(1.0, 0.95, 0.65, 0.9))
+		draw_circle(gun_end, 7.5, Color(1.0, 0.95, 0.65, 0.92))
 
 	# Interrupt Kick visual slash arc
 	if _kick_visual_timer > 0.0:
