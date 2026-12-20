@@ -68,6 +68,8 @@ func _resolve_broken(player: Node2D) -> void:
 	SfxSynth.play(&"interrupt", 0.04, 1.5)
 	CombatFeel.hitstop(0.04, 0.08)
 	var mid := (_anchor_pos + _target_pos) * 0.5
+	CombatVfx.spawn_burst(mid, Color(0.35, 1.0, 0.72), 16, 130.0, 360.0)
+	CombatVfx.spawn_ring(mid, Color(0.35, 1.0, 0.72), 14.0, 100.0, 0.28, 4.0)
 	CombatFeel.spawn_text(mid + Vector2(0.0, -34.0), "连线拉断! 充能+1 & Boss削韧!", Color(0.35, 1.0, 0.72), 1.2)
 	if player != null and player is PlayerController:
 		var p := player as PlayerController
@@ -80,6 +82,7 @@ func _resolve_detonated(player: Node2D) -> void:
 	resolved = true
 	CombatStats.record_mechanic_failure()
 	SfxSynth.play(&"laser", 0.03, 2.0)
+	CombatVfx.spawn_burst(_target_pos, Color(1.0, 0.32, 0.16), 20, 150.0, 420.0)
 	CombatFeel.shake(10.0, 0.30)
 	CombatFeel.spawn_text(_target_pos + Vector2(0.0, -56.0), "连线引爆!", Color(1.0, 0.24, 0.34), 1.35)
 	if player != null and is_instance_valid(player) and player is PlayerController:

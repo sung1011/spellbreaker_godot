@@ -66,6 +66,8 @@ func _resolve_soaked(player: Node2D) -> void:
 	resolved = true
 	CombatStats.record_soak_completed()
 	SfxSynth.play(&"interrupt", 0.04, 1.0)
+	CombatVfx.spawn_ring(global_position + Vector2(0.0, -32.0), Color(0.35, 1.0, 0.72), 18.0, 120.0, 0.30, 4.5)
+	CombatVfx.spawn_burst(global_position + Vector2(0.0, -32.0), Color(0.35, 1.0, 0.72), 16, 120.0, 340.0)
 	CombatFeel.spawn_text(global_position + Vector2(0.0, -78.0), "踩圈成功! 充能+1 & Boss削韧!", Color(0.35, 1.0, 0.72), 1.2)
 	if player != null and player is PlayerController:
 		var p := player as PlayerController
@@ -79,6 +81,8 @@ func _resolve_exploded(player: Node2D) -> void:
 	resolved = true
 	CombatStats.record_mechanic_failure()
 	SfxSynth.play(&"laser", 0.02, 2.5)
+	CombatVfx.spawn_ring(global_position + Vector2(0.0, -32.0), Color(1.0, 0.24, 0.36), 24.0, 220.0, 0.36, 6.0)
+	CombatVfx.spawn_burst(global_position + Vector2(0.0, -32.0), Color(1.0, 0.28, 0.36), 22, 180.0, 460.0)
 	CombatFeel.shake(11.0, 0.32)
 	CombatFeel.spawn_text(global_position + Vector2(0.0, -86.0), "漏踩爆炸! 全场惩罚!", Color(1.0, 0.24, 0.36), 1.4)
 	if player != null and is_instance_valid(player) and player is PlayerController:

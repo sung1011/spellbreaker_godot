@@ -34,6 +34,7 @@ var charge_ability: ChargeAbilityComponent
 
 var facing: int = 1
 var aim_dir: Vector2 = Vector2.RIGHT
+var free_mouse_aim: bool = false
 
 var _coyote_timer: float = 0.0
 var _jump_buffer_timer: float = 0.0
@@ -264,7 +265,12 @@ func _handle_aim_and_movement(delta: float) -> void:
 		facing = 1 if input_x > 0.0 else -1
 
 	var raw_aim := Vector2(input_x, input_y)
-	if raw_aim.length() > 0.2:
+	if free_mouse_aim:
+		var to_mouse := get_global_mouse_position() - global_position
+		if to_mouse.length_squared() > 4.0:
+			aim_dir = to_mouse.normalized()
+			facing = 1 if aim_dir.x >= 0.0 else -1
+	elif raw_aim.length() > 0.2:
 		# Snap cleanly to 8 directions for crisp Run & Gun feel
 		var snapped_angle := roundf(raw_aim.angle() / (PI * 0.25)) * (PI * 0.25)
 		aim_dir = Vector2.RIGHT.rotated(snapped_angle)
@@ -393,6 +399,7 @@ func _on_interrupt_succeeded(target: Node2D, _spell_name: String) -> void:
 	_kick_interrupted_cast = true
 	charge_ability.grant_charge(1)
 	status.apply_damage_buff(1.25, 3.0)
+	Input.start_joy_vibration(0, 0.35, 0.65, 0.16)
 	CombatFeel.spawn_text(global_position + Vector2(0.0, -62.0), "冲锋充能 +1! +25% 伤害", Color(0.35, 1.0, 0.72), 1.05)
 
 	# Breaker Talent Perk: Chain Lightning zaps nearby enemies on every interrupt!
@@ -434,6 +441,7 @@ func _on_hit_received(attack: CombatAttack) -> void:
 	SfxSynth.play(&"player_hurt", 0.05, 1.5)
 	CombatFeel.hitstop(0.05, 0.08)
 	CombatFeel.shake(9.0, 0.24)
+	Input.start_joy_vibration(0, 0.5, 0.8, 0.20)
 	CombatFeel.spawn_text(global_position + Vector2(0.0, -34.0), "-%d" % int(roundf(dealt)), Color(1.0, 0.32, 0.42), 1.1)
 	GameEvents.player_damaged.emit(health.current_hp, health.max_hp)
 

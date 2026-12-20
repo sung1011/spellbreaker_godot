@@ -11,7 +11,7 @@ func _ready() -> void:
 
 
 func _run_all() -> void:
-	print("=== Project Spellbreaker v0.5 Headless Unit Tests ===")
+	print("=== Project Spellbreaker v0.6 Headless Unit Tests ===")
 	CombatStats.set_difficulty(DifficultyConfig.Tier.NORMAL)
 	CombatStats.set_talent(TalentBuild.Spec.TURRET)
 
@@ -26,8 +26,10 @@ func _run_all() -> void:
 	_run_test("SoakTower: Capture rewards Charge + Buff; expiry deals penalty & records failure", _test_soak_tower_mechanic)
 	_run_test("TetherLink: Pull beyond threshold snaps for Charge; expiry detonates for penalty", _test_tether_link_mechanic)
 	_run_test("SaveManager: Persistent JSON roundtrip, best grade/time, no-hit badge & difficulty isolation", _test_save_manager_persistence)
+	_run_test("CombatVfx & BgmSynth: Procedural particles/rings decay & 4-layer dynamic BGM", _test_vfx_and_bgm)
 	await _run_async_test("UI Smoke: MainMenu Trial Hall boots 5 encounter cards & badge wall", _test_main_menu_smoke)
 	await _run_async_test("UI Smoke: PauseOverlay toggles SceneTree pause cleanly", _test_pause_overlay_smoke)
+	await _run_async_test("Integration: Training Room spawns 3 immortal tier dummies & 360 mouse aim toggles", _test_training_room_and_aim)
 	await _run_async_test("Integration: ArcaneSentinel purple cast + Player charges & last-second +35% buff", _test_v02_integration)
 	await _run_async_test("Integration: Inquisitor Vaelk 3-phase transitions, Pillar Charge Crash, Priest + Purple dual-control & Heroic scaling", _test_vaelk_and_difficulty_integration)
 	await _run_async_test("Integration: Flamecaller Ragg P2, EmberImp purple extinguish, Tether snap & Breaker Chain Lightning", _test_ragg_and_breaker_integration)
@@ -484,4 +486,56 @@ func _test_pause_overlay_smoke() -> void:
 	pause.close_menu()
 	_assert_true(not pause.is_open and not get_tree().paused, "close_menu() closes PauseOverlay and resumes SceneTree")
 	pause.queue_free()
+	await get_tree().process_frame
+
+
+func _test_vfx_and_bgm() -> void:
+	# CombatVfx particle & ring lifecycle
+	CombatVfx.attach_to_world(self)
+	CombatVfx.spawn_interrupt_shatter(Vector2(300.0, 300.0), true)
+	_assert_true(CombatVfx._particles.size() > 0 and CombatVfx._rings.size() > 0, "CombatVfx must spawn particles & shockwave ring")
+	CombatVfx._process(1.0)
+	_assert_true(CombatVfx._particles.is_empty() and CombatVfx._rings.is_empty(), "Expired VFX particles & rings must clean up cleanly")
+
+	# BgmSynth 4 pre-baked layers & mute toggle
+	_assert_true(BgmSynth._loops.size() == 4, "BgmSynth must bake all 4 intensity loops (0..3)")
+	BgmSynth.set_intensity(2)
+	_assert_true(BgmSynth.current_intensity == 2, "BgmSynth intensity switches to Phase 2")
+	var was_muted := BgmSynth.muted
+	_assert_true(BgmSynth.toggle_mute() == (not was_muted), "BgmSynth toggle_mute flips state")
+	BgmSynth.set_muted(was_muted)
+
+
+func _test_training_room_and_aim() -> void:
+	var arena_scene := load("res://scenes/main/arena.tscn") as PackedScene
+	var arena := arena_scene.instantiate() as ArenaController
+	add_child(arena)
+	await get_tree().process_frame
+
+	arena._start_mode(ArenaController.EncounterMode.TRAINING_ROOM)
+	await get_tree().process_frame
+
+	var player := arena.get_node("Entities/Player") as PlayerController
+	var enemies := get_tree().get_nodes_in_group("enemies")
+	var dummy_count := 0
+	var cyan_dummy: TrainingDummy = null
+	for n in enemies:
+		if n is TrainingDummy:
+			dummy_count += 1
+			if n.name == "CyanDummy":
+				cyan_dummy = n as TrainingDummy
+	_assert_true(dummy_count == 3, "Training Room must spawn all 3 tier TrainingDummies")
+	_assert_true(arena._p2_platforms_active and arena._pillars_active, "Training Room enables elevated platforms & pillars")
+
+	# Verify dummy never dies and auto-resets HP
+	if cyan_dummy != null:
+		cyan_dummy.health.apply_damage(cyan_dummy.health.max_hp * 0.90)
+		_assert_true(not cyan_dummy.health.is_dead and cyan_dummy.health.current_hp >= cyan_dummy.health.max_hp * 0.99, "TrainingDummy auto-resets HP instead of dying")
+
+	# Verify 360 mouse aim toggle
+	var before_aim := player.free_mouse_aim
+	arena._on_toggle_aim()
+	_assert_true(player.free_mouse_aim == (not before_aim), "Toggle aim flips PlayerController.free_mouse_aim")
+
+	arena.queue_free()
 	await get_tree().process_frame

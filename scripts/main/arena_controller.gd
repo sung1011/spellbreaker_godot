@@ -1,7 +1,7 @@
 class_name ArenaController
 extends Node2D
 
-enum EncounterMode { ELITE_ONLY, BOSS_ONLY, GAUNTLET, VAELK_ONLY, RAGG_ONLY }
+enum EncounterMode { ELITE_ONLY, BOSS_ONLY, GAUNTLET, VAELK_ONLY, RAGG_ONLY, TRAINING_ROOM }
 
 const FLOOR_Y := 638.0
 const ARENA_W := 1280.0
@@ -36,6 +36,7 @@ func _ready() -> void:
 	_entities_root.add_child(_player)
 
 	_build_sanctum_pillars()
+	CombatVfx.attach_to_world(self)
 
 	_hud = CombatHUD.new()
 	_hud.name = "CombatHUD"
@@ -48,6 +49,8 @@ func _ready() -> void:
 	_pause_overlay.restart_requested.connect(func() -> void: _start_mode(_current_mode))
 	_pause_overlay.difficulty_cycled.connect(_on_cycle_difficulty)
 	_pause_overlay.talent_cycled.connect(_on_cycle_talent)
+	_pause_overlay.aim_toggled.connect(_on_toggle_aim)
+	_pause_overlay.bgm_toggled.connect(_on_toggle_bgm)
 	_pause_overlay.return_to_lobby_requested.connect(_return_to_lobby)
 
 	GameEvents.floating_text_requested.connect(_on_floating_text_requested)
@@ -70,7 +73,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if _pause_overlay.is_open:
 			return
-		if key_ev.physical_keycode == KEY_1:
+		if key_ev.physical_keycode == KEY_0:
+			_start_mode(EncounterMode.TRAINING_ROOM)
+		elif key_ev.physical_keycode == KEY_1:
 			_start_mode(EncounterMode.ELITE_ONLY)
 		elif key_ev.physical_keycode == KEY_2:
 			_start_mode(EncounterMode.BOSS_ONLY)
@@ -84,6 +89,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			_on_cycle_difficulty()
 		elif key_ev.physical_keycode == KEY_B:
 			_on_cycle_talent()
+		elif key_ev.physical_keycode == KEY_F:
+			_on_toggle_aim()
+		elif key_ev.physical_keycode == KEY_M:
+			_on_toggle_bgm()
 	if not _pause_overlay.is_open and event.is_action_pressed("restart"):
 		_start_mode(_current_mode)
 
@@ -104,8 +113,20 @@ func _on_cycle_talent() -> void:
 	CombatFeel.spawn_text(_player.global_position + Vector2(0.0, -76.0), "流派切换: %s (%s)" % [t_prof["name"], t_prof["summary"]], t_prof["color"], 1.25)
 
 
+func _on_toggle_aim() -> void:
+	_player.free_mouse_aim = not _player.free_mouse_aim
+	var lbl := "360° 鼠标自由瞄准" if _player.free_mouse_aim else "8向 跑轰瞄准"
+	CombatFeel.spawn_text(_player.global_position + Vector2(0.0, -64.0), "瞄准模式: %s" % lbl, Color(0.45, 0.94, 1.0), 1.15)
+
+
+func _on_toggle_bgm() -> void:
+	var is_muted := BgmSynth.toggle_mute()
+	CombatFeel.spawn_text(Vector2(640.0, 180.0), "BGM: %s" % ("已静音" if is_muted else "已开启"), Color(0.82, 0.88, 0.96), 1.15)
+
+
 func _return_to_lobby() -> void:
 	get_tree().paused = false
+	BgmSynth.set_intensity(0)
 	get_tree().change_scene_to_file("res://scenes/main/main_menu.tscn")
 
 
@@ -203,22 +224,59 @@ func _start_mode(mode: EncounterMode) -> void:
 	_player.reset_for_encounter(Vector2(240.0, FLOOR_Y - 30.0))
 
 	match mode:
+		EncounterMode.TRAINING_ROOM:
+			BgmSynth.set_intensity(0)
+			_hud.set_mode_label("训练木桩房 (三色读条练习)")
+			_spawn_training_room()
 		EncounterMode.ELITE_ONLY:
+			BgmSynth.set_intensity(1)
 			_hud.set_mode_label("精英试炼·奥术巡逻兵")
 			_spawn_elite()
 		EncounterMode.BOSS_ONLY:
+			BgmSynth.set_intensity(1)
 			_hud.set_mode_label("Boss 1·虚空织法者")
 			_spawn_major_boss()
 		EncounterMode.VAELK_ONLY:
+			BgmSynth.set_intensity(1)
 			_hud.set_mode_label("Boss 2·大裁判官瓦尔克")
 			_spawn_vaelk_boss()
 		EncounterMode.RAGG_ONLY:
+			BgmSynth.set_intensity(1)
 			_hud.set_mode_label("Boss 3·炎魔唤法者拉格")
 			_spawn_ragg_boss()
 		EncounterMode.GAUNTLET:
+			BgmSynth.set_intensity(1)
 			_hud.set_mode_label("全连战 (1/4 精英热身)")
 			_gauntlet_stage = 1
 			_spawn_elite()
+
+
+func _spawn_training_room() -> void:
+	_set_p2_platforms_enabled(true)
+	_set_pillars_enabled(true)
+
+	# 1. Cyan-Gold Interruptible dummy on left elevated platform
+	var d_cyan := TrainingDummy.new()
+	d_cyan.name = "CyanDummy"
+	d_cyan.configure_dummy("青金木桩 (L/右键踢断)", SpellData.CastTier.INTERRUPTIBLE, "练习·可踢断读条", 2.4, false)
+	d_cyan.global_position = Vector2(310.0, 412.0)
+	_entities_root.add_child(d_cyan)
+
+	# 2. Purple Stun-Only Channel dummy on right elevated platform
+	var d_purple := TrainingDummy.new()
+	d_purple.name = "PurpleDummy"
+	d_purple.configure_dummy("紫条木桩 (Q/U击晕)", SpellData.CastTier.STUNNABLE_ONLY, "练习·紫条引导", 3.0, true)
+	d_purple.global_position = Vector2(970.0, 412.0)
+	_entities_root.add_child(d_purple)
+
+	# 3. Red Uninterruptible ground dummy for pass-through & DPS rotation labbing
+	var d_red := TrainingDummy.new()
+	d_red.name = "RedDummy"
+	d_red.configure_dummy("红条木桩 (穿身走位)", SpellData.CastTier.UNINTERRUPTIBLE, "练习·不可打断", 2.2, false)
+	d_red.global_position = Vector2(740.0, FLOOR_Y - 34.0)
+	_entities_root.add_child(d_red)
+
+	CombatFeel.spawn_text(Vector2(640.0, 230.0), "训练木桩房：自由切换流派 [B] / 瞄准 [F] / 练习压哨断法!", Color(0.45, 0.94, 1.0), 1.3)
 
 
 func _spawn_elite() -> void:

@@ -167,6 +167,60 @@ func _draw_boss_panel(font: Font) -> void:
 		_canvas.draw_rect(Rect2(st_rect.position, Vector2(st_rect.size.x * _boss.stagger.get_ratio(), st_rect.size.y)), Color(0.88, 0.93, 1.0))
 		_canvas.draw_rect(st_rect, Color(0.65, 0.72, 0.85, 0.8), false, 1.0)
 
+	# Master Boss Cast Bar Mirror directly below Stagger bar (high peripheral readability!)
+	_draw_boss_master_cast_bar(font, start_x + 40.0, 78.0, bar_w - 80.0)
+
+
+func _draw_boss_master_cast_bar(font: Font, x: float, y: float, w: float) -> void:
+	if _boss == null or _boss.cast_bar == null:
+		return
+	var cb := _boss.cast_bar
+	if not cb.is_casting or cb.current_spell == null:
+		return
+
+	var sp := cb.current_spell
+	var rect := Rect2(x, y, w, 20.0)
+	var progress := cb.get_progress()
+	var rem := cb.get_remaining_time()
+	var in_last_sec := cb.is_in_last_second_window()
+
+	var fill_col := sp.bar_color
+	var badge_bg := Color(0.98, 0.78, 0.18)
+	var badge_txt := "!"
+	if sp.requires_stun_to_interrupt:
+		fill_col = Color(0.95, 0.76, 1.0) if in_last_sec else Color(0.76, 0.36, 1.0)
+		badge_bg = Color(0.76, 0.36, 1.0)
+		badge_txt = "S"
+	elif sp.interruptible:
+		fill_col = Color(1.0, 0.96, 0.52) if in_last_sec else Color(0.22, 0.88, 1.0)
+		badge_bg = Color(0.98, 0.82, 0.22)
+		badge_txt = "!"
+	else:
+		fill_col = Color(0.96, 0.24, 0.36)
+		badge_bg = Color(0.88, 0.18, 0.30)
+		badge_txt = "X"
+
+	_canvas.draw_rect(rect.grow(2.0), Color(0.05, 0.07, 0.12, 0.94))
+	_canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x * progress, rect.size.y)), fill_col)
+
+	# 0.35s Last-Second Kick marker line
+	if (sp.interruptible or sp.requires_stun_to_interrupt) and sp.cast_time > sp.last_second_window:
+		var marker_frac := clampf(sp.last_second_window / maxf(0.05, sp.cast_time), 0.0, 1.0)
+		var marker_ratio := marker_frac if sp.is_channel else (1.0 - marker_frac)
+		var mx := rect.position.x + rect.size.x * marker_ratio
+		_canvas.draw_line(Vector2(mx, rect.position.y), Vector2(mx, rect.end.y), Color.WHITE, 2.5)
+
+	_canvas.draw_rect(rect, fill_col.lightened(0.25), false, 2.0)
+
+	# Left Tier Badge
+	var b_rect := Rect2(rect.position.x - 26.0, rect.position.y - 1.0, 22.0, rect.size.y + 2.0)
+	_canvas.draw_rect(b_rect, badge_bg)
+	_canvas.draw_string(font, b_rect.position + Vector2(0.0, 16.0), badge_txt, HORIZONTAL_ALIGNMENT_CENTER, b_rect.size.x, 14, Color(0.06, 0.08, 0.12))
+
+	# Spell name & countdown
+	_canvas.draw_string(font, rect.position + Vector2(8.0, 15.0), sp.display_name, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 62.0, 12, Color(0.05, 0.07, 0.12) if progress > 0.35 else Color.WHITE)
+	_canvas.draw_string(font, rect.position + Vector2(0.0, 15.0), "%.1fs  " % rem, HORIZONTAL_ALIGNMENT_RIGHT, rect.size.x, 12, Color.WHITE)
+
 
 func _draw_mode_panel(font: Font) -> void:
 	var diff := CombatStats.get_difficulty_profile()

@@ -154,6 +154,7 @@ func _on_hit_received(attack: CombatAttack) -> void:
 			num_col,
 			num_scale
 		)
+		CombatVfx.spawn_hit_sparks(global_position + Vector2(randf_range(-12.0, 12.0), randf_range(-16.0, 12.0)), num_col)
 		SfxSynth.play(&"hit", 0.1, -3.0)
 
 	# 1. Check Interrupt first (highest priority dopamine moment)
@@ -233,6 +234,8 @@ func _on_stagger_broken(duration: float) -> void:
 	SfxSynth.play(&"stagger_break", 0.02, 3.0)
 	CombatFeel.hitstop(0.09, 0.04)
 	CombatFeel.shake(11.0, 0.30)
+	CombatVfx.spawn_stagger_break(global_position)
+	Input.start_joy_vibration(0, 0.45, 0.75, 0.22)
 	CombatFeel.spawn_text(global_position + Vector2(0.0, -body_size.y * 0.95), "破防! 1.5x 易伤 (%.0fs)" % duration, Color(1.0, 0.84, 0.25), 1.35)
 
 

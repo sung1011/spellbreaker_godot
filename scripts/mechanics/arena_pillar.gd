@@ -53,6 +53,8 @@ func trigger_crash(boss: Node2D) -> bool:
 	SfxSynth.play(&"stagger_break", 0.02, 3.0)
 	CombatFeel.hitstop(0.095, 0.04)
 	CombatFeel.shake(13.0, 0.34)
+	CombatVfx.spawn_stagger_break(global_position + Vector2(0.0, -pillar_size.y * 0.5))
+	Input.start_joy_vibration(0, 0.55, 0.85, 0.26)
 	CombatFeel.spawn_text(global_position + Vector2(0.0, -pillar_size.y - 16.0), "立柱撞击! Boss 震晕!", Color(1.0, 0.88, 0.28), 1.45)
 	pillar_crashed.emit(self, boss)
 	return true

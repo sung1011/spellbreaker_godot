@@ -50,13 +50,15 @@ var selected_encounter_idx: int = 4
 var _diff_rects: Array[Rect2] = []
 var _talent_rects: Array[Rect2] = []
 var _card_rects: Array[Rect2] = []
-var _start_btn_rect: Rect2 = Rect2(460.0, 622.0, 360.0, 52.0)
+var _training_btn_rect: Rect2 = Rect2(950.0, 622.0, 274.0, 52.0)
+var _start_btn_rect: Rect2 = Rect2(440.0, 622.0, 486.0, 52.0)
 var _pulse: float = 0.0
 
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	_compute_layout()
+	BgmSynth.set_intensity(0)
 	queue_redraw()
 
 
@@ -102,6 +104,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			_select_difficulty(CombatStats.cycle_difficulty())
 		elif kev.physical_keycode == KEY_B:
 			_select_talent(CombatStats.cycle_talent())
+		elif kev.physical_keycode == KEY_M:
+			BgmSynth.toggle_mute()
+		elif kev.physical_keycode == KEY_0:
+			launch_training_room()
 		elif kev.physical_keycode == KEY_ENTER or kev.physical_keycode == KEY_KP_ENTER or kev.physical_keycode == KEY_SPACE:
 			launch_selected_trial()
 		elif kev.physical_keycode >= KEY_1 and kev.physical_keycode <= KEY_5:
@@ -129,6 +135,9 @@ func _handle_click(pos: Vector2, is_double: bool) -> void:
 			if is_double or already_selected:
 				launch_selected_trial()
 			return
+	if _training_btn_rect.has_point(pos):
+		launch_training_room()
+		return
 	if _start_btn_rect.has_point(pos):
 		launch_selected_trial()
 
@@ -143,6 +152,13 @@ func _select_talent(spec: int) -> void:
 	CombatStats.set_talent(spec)
 	SaveManager.save_preferences(CombatStats.difficulty_tier, CombatStats.talent_spec)
 	SfxSynth.play(&"charge", 0.04, -3.0)
+
+
+func launch_training_room() -> void:
+	CombatStats.pending_encounter_mode = ArenaController.EncounterMode.TRAINING_ROOM
+	SaveManager.save_preferences(CombatStats.difficulty_tier, CombatStats.talent_spec)
+	SfxSynth.play(&"charge", 0.03, 1.0)
+	get_tree().change_scene_to_file("res://scenes/main/arena.tscn")
 
 
 func launch_selected_trial() -> void:
@@ -241,16 +257,20 @@ func _draw() -> void:
 		else:
 			draw_string(font, Vector2(rect.position.x + 16.0, rec_y + 14.0), "当前难度尚未通关 — 选中并按 Enter 或双击开始挑战", HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 32.0, 11.5, Color(0.52, 0.6, 0.72))
 
-	# Primary Launch Button
+	# Primary Launch Button & Training Room Button
 	var glow := 0.5 + 0.5 * sin(_pulse)
 	var btn_col := Color(0.22, 0.86, 1.0).lerp(Color(1.0, 0.86, 0.32), glow * 0.45)
 	draw_rect(_start_btn_rect, Color(btn_col.r, btn_col.g, btn_col.b, 0.24))
 	draw_rect(_start_btn_rect, btn_col, false, 2.5)
 	var sel_title := str(ENCOUNTERS[selected_encounter_idx]["title"])
-	draw_string(font, _start_btn_rect.position + Vector2(0.0, 33.0), "进入试炼：%s  [Enter]" % sel_title, HORIZONTAL_ALIGNMENT_CENTER, _start_btn_rect.size.x, 15, Color.WHITE)
+	draw_string(font, _start_btn_rect.position + Vector2(0.0, 33.0), "进入试炼：%s  [Enter]" % sel_title, HORIZONTAL_ALIGNMENT_CENTER, _start_btn_rect.size.x, 14.5, Color.WHITE)
+
+	draw_rect(_training_btn_rect, Color(0.16, 0.24, 0.36, 0.88))
+	draw_rect(_training_btn_rect, Color(0.45, 0.92, 1.0), false, 2.0)
+	draw_string(font, _training_btn_rect.position + Vector2(0.0, 33.0), "训练木桩房  [0]", HORIZONTAL_ALIGNMENT_CENTER, _training_btn_rect.size.x, 14.5, Color(0.45, 0.94, 1.0))
 
 	# Footer hint
-	draw_string(font, Vector2(56.0, 700.0), "方向键/WASD/鼠标 选关  |  Enter/Space/双击 开战  |  Tab 切难度  |  B 切流派  |  战斗中 Esc 暂停", HORIZONTAL_ALIGNMENT_CENTER, 1168.0, 11.5, Color(0.62, 0.7, 0.84))
+	draw_string(font, Vector2(56.0, 700.0), "方向键/WASD/鼠标 选关 | Enter/双击 开战 | 0 训练房 | Tab 难度 | B 流派 | M 静音 | 战斗中 F 切瞄准 · Esc 暂停", HORIZONTAL_ALIGNMENT_CENTER, 1168.0, 11.0, Color(0.62, 0.7, 0.84))
 
 
 func _grade_color(grade: String) -> Color:
