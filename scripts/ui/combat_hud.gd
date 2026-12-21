@@ -1,14 +1,16 @@
 class_name CombatHUD
 extends CanvasLayer
-## Immersive Action-RPG Combat HUD (Project Spellbreaker v1.2)
+## Immersive Action-RPG Combat HUD (Project Spellbreaker v2.0)
 ## - Sculpted Player cluster with ready-flash skill medallions, Overcharged Rail-Shot strip & low-HP pulse
+## - Top-center Campaign Corridor Progress Bar (Act title, Shrine & Boss Fog Gate milestones, mob counter)
 ## - Ornate Boss Raid Frame with Boss Portrait Medallion, phase diamonds & shimmering Master Cast Bar
 ## - WoW DBM-style Live Raid Alerts + peripheral directional threat chevrons around player
 ## - Cinematic non-blocking Boss Entrance / Phase Shift Ribbons + smooth scene fade-in curtain
-## - Clickable Victory/Death modal with animated S/A/B/C Grade Stamp Slam & WarcraftLogs Recap
+## - Clickable Victory/Death modal with animated S/A/B/C Grade Stamp Slam, Next-Act button & WarcraftLogs Recap
 
 signal banner_restart_requested()
 signal banner_lobby_requested()
+signal banner_next_act_requested()
 
 const PORTRAIT_MAP := {
 	"VoidWeaverBoss": preload("res://assets/portraits/portrait_02_void_weaver.png"),
@@ -26,10 +28,18 @@ var _mode_label: String = "连战试炼"
 var _banner_title: String = ""
 var _banner_sub: String = ""
 var _banner_age: float = 0.0
+var _banner_can_next_act: bool = false
 var _stamp_played: bool = false
+var _banner_next_rect: Rect2 = Rect2()
 var _banner_retry_rect: Rect2 = Rect2()
 var _banner_lobby_rect: Rect2 = Rect2()
 var _canvas: Control = null
+
+var _campaign_bar_active: bool = false
+var _campaign_title: String = ""
+var _campaign_progress: float = 0.0
+var _campaign_mobs: int = 0
+var _campaign_shrine_done: bool = false
 
 var _player_hp_trail: float = 1.0
 var _boss_hp_trail: float = 1.0
@@ -71,7 +81,11 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var mpos := (event as InputEventMouseButton).position
-		if _banner_retry_rect.has_point(mpos):
+		if _banner_can_next_act and _banner_next_rect.has_point(mpos):
+			SfxSynth.play(&"ui_click", 0.02, -1.0)
+			banner_next_act_requested.emit()
+			get_viewport().set_input_as_handled()
+		elif _banner_retry_rect.has_point(mpos):
 			SfxSynth.play(&"ui_click", 0.02, -2.0)
 			banner_restart_requested.emit()
 			get_viewport().set_input_as_handled()
@@ -112,18 +126,33 @@ func set_mode_label(label: String) -> void:
 	_mode_label = label
 
 
-func show_banner(title: String, subtitle: String) -> void:
+func set_campaign_progress(active: bool, title: String, progress: float, mobs_remaining: int, shrine_done: bool) -> void:
+	_campaign_bar_active = active
+	_campaign_title = title
+	_campaign_progress = clampf(progress, 0.0, 1.0)
+	_campaign_mobs = maxi(0, mobs_remaining)
+	_campaign_shrine_done = shrine_done
+
+
+func show_banner(title: String, subtitle: String, can_next_act: bool = false) -> void:
 	_banner_title = title
 	_banner_sub = subtitle
 	_banner_age = 0.0
+	_banner_can_next_act = can_next_act
 	_stamp_played = false
+
+
+func has_next_act_banner() -> bool:
+	return (not _banner_title.is_empty()) and _banner_can_next_act
 
 
 func clear_banner() -> void:
 	_banner_title = ""
 	_banner_sub = ""
 	_banner_age = 0.0
+	_banner_can_next_act = false
 	_stamp_played = false
+	_banner_next_rect = Rect2()
 	_banner_retry_rect = Rect2()
 	_banner_lobby_rect = Rect2()
 
@@ -206,6 +235,8 @@ func _draw_glass_panel(rect: Rect2, border_col: Color, border_w: float = 1.5, co
 	_canvas.draw_rect(rect, Color(0.04, 0.06, 0.115, bg_alpha))
 	_canvas.draw_rect(Rect2(rect.position.x + 1.0, rect.position.y + 1.0, rect.size.x - 2.0, minf(15.0, rect.size.y * 0.36)), Color(1.0, 1.0, 1.0, 0.055))
 	_canvas.draw_rect(rect, border_col, false, border_w)
+	if corners and rect.size.x >= 28.0 and rect.size.y >= 20.0:
+		_canvas.draw_rect(rect.grow(-3.0), Color(border_col.r, border_col.g, border_col.b, 0.24), false, 1.0)
 	if corners:
 		var c := border_col.lightened(0.28)
 		var l := 7.0
@@ -231,6 +262,8 @@ func _on_canvas_draw() -> void:
 		_canvas.draw_rect(Rect2(0.0, 0.0, 1280.0, 720.0), Color(_flash_color.r, _flash_color.g, _flash_color.b, a))
 
 	_draw_player_panel(font)
+	if _campaign_bar_active and (_boss == null or not is_instance_valid(_boss)):
+		_draw_campaign_progress_bar(font)
 	_draw_boss_panel(font)
 	_draw_minimal_telemetry_and_dbm(font)
 	_draw_cinematic_ribbon(font)
@@ -242,6 +275,51 @@ func _on_canvas_draw() -> void:
 	# Smooth scene transition curtain
 	if _curtain_alpha > 0.005:
 		_canvas.draw_rect(Rect2(0.0, 0.0, 1280.0, 720.0), Color(0.02, 0.03, 0.07, _curtain_alpha))
+
+
+func _draw_campaign_progress_bar(font: Font) -> void:
+	var bar_box := Rect2(340.0, 16.0, 600.0, 52.0)
+	_draw_glass_panel(bar_box, Color(0.86, 0.72, 0.40, 0.82), 1.6, true, 0.86)
+
+	var header_left := "%s  ·  前往雾门" % _campaign_title
+	_canvas.draw_string(font, bar_box.position + Vector2(14.0, 19.0), header_left, HORIZONTAL_ALIGNMENT_LEFT, 360.0, 12.2, Color(1.0, 0.90, 0.46))
+
+	var mob_txt := ("残余守卫: %d" % _campaign_mobs) if _campaign_mobs > 0 else "区域肃清 ✓"
+	var shrine_txt := "泉水已祝福 ✓" if _campaign_shrine_done else "前方有回血泉"
+	var right_info := "%s   |   %s" % [mob_txt, shrine_txt]
+	var right_col := Color(0.45, 0.96, 0.76) if _campaign_mobs == 0 else Color(0.82, 0.90, 1.0)
+	_canvas.draw_string(font, bar_box.position + Vector2(14.0, 19.0), right_info, HORIZONTAL_ALIGNMENT_RIGHT, bar_box.size.x - 28.0, 10.6, right_col)
+
+	# Progress track with Shrine (84%) & Boss Fog Gate (100%) diamond markers
+	var track := Rect2(bar_box.position.x + 18.0, bar_box.position.y + 30.0, bar_box.size.x - 36.0, 10.0)
+	_canvas.draw_rect(track, Color(0.06, 0.09, 0.16, 0.94))
+	_canvas.draw_rect(track, Color(0.46, 0.62, 0.84, 0.55), false, 1.0)
+	var fill_w := track.size.x * _campaign_progress
+	if fill_w > 1.0:
+		_canvas.draw_rect(Rect2(track.position, Vector2(fill_w, track.size.y)), Color(0.26, 0.88, 1.0, 0.92))
+		_canvas.draw_rect(Rect2(track.position, Vector2(fill_w, 3.5)), Color(1.0, 1.0, 1.0, 0.30))
+
+	# Shrine milestone marker (~84% along corridor)
+	var sh_x := track.position.x + track.size.x * 0.84
+	var sh_c := Color(0.32, 0.98, 0.72) if not _campaign_shrine_done else Color(0.56, 0.76, 0.86)
+	var sh_mid := Vector2(sh_x, track.position.y + track.size.y * 0.5)
+	_canvas.draw_colored_polygon(PackedVector2Array([
+		sh_mid + Vector2(0.0, -7.0), sh_mid + Vector2(6.0, 0.0),
+		sh_mid + Vector2(0.0, 7.0), sh_mid + Vector2(-6.0, 0.0),
+	]), sh_c)
+
+	# Boss Fog Gate end marker (100%)
+	var bg_mid := Vector2(track.end.x, track.position.y + track.size.y * 0.5)
+	_canvas.draw_colored_polygon(PackedVector2Array([
+		bg_mid + Vector2(0.0, -8.5), bg_mid + Vector2(7.5, 0.0),
+		bg_mid + Vector2(0.0, 8.5), bg_mid + Vector2(-7.5, 0.0),
+	]), Color(1.0, 0.42, 0.38))
+
+	# Player luminous cursor diamond
+	var cur_x := track.position.x + fill_w
+	var cur_mid := Vector2(cur_x, track.position.y + track.size.y * 0.5)
+	_canvas.draw_circle(cur_mid, 6.5, Color(1.0, 0.92, 0.44, 0.35))
+	_canvas.draw_circle(cur_mid, 4.0, Color(1.0, 0.94, 0.58))
 
 
 func _draw_player_panel(font: Font) -> void:
@@ -652,11 +730,26 @@ func _draw_center_banner(font: Font) -> void:
 	# Crisp clickable Action Buttons at bottom of Results Modal
 	var mpos := _canvas.get_local_mouse_position()
 	var btn_y := box.end.y - 54.0
-	_banner_retry_rect = Rect2(box.position.x + 120.0, btn_y, 240.0, 38.0)
-	_banner_lobby_rect = Rect2(box.end.x - 360.0, btn_y, 240.0, 38.0)
-	var r_hov := _banner_retry_rect.has_point(mpos)
-	var l_hov := _banner_lobby_rect.has_point(mpos)
-	_draw_glass_panel(_banner_retry_rect, Color(0.32, 0.94, 1.0), 2.0 if r_hov else 1.4, true, 0.94 if r_hov else 0.84)
-	_canvas.draw_string(font, _banner_retry_rect.position + Vector2(0.0, 24.0), "◆ 再战一次  [R]", HORIZONTAL_ALIGNMENT_CENTER, _banner_retry_rect.size.x, 13.0, Color.WHITE)
-	_draw_glass_panel(_banner_lobby_rect, Color(1.0, 0.86, 0.36), 2.0 if l_hov else 1.4, true, 0.94 if l_hov else 0.84)
-	_canvas.draw_string(font, _banner_lobby_rect.position + Vector2(0.0, 24.0), "返回试炼大厅  [Esc]", HORIZONTAL_ALIGNMENT_CENTER, _banner_lobby_rect.size.x, 13.0, Color(1.0, 0.92, 0.52))
+	if _banner_can_next_act and not is_death:
+		_banner_next_rect = Rect2(box.position.x + 36.0, btn_y, 224.0, 38.0)
+		_banner_retry_rect = Rect2(box.position.x + 276.0, btn_y, 208.0, 38.0)
+		_banner_lobby_rect = Rect2(box.position.x + 500.0, btn_y, 224.0, 38.0)
+		var n_hov := _banner_next_rect.has_point(mpos)
+		var r_hov := _banner_retry_rect.has_point(mpos)
+		var l_hov := _banner_lobby_rect.has_point(mpos)
+		_draw_glass_panel(_banner_next_rect, Color(1.0, 0.86, 0.32), 2.2 if n_hov else 1.6, true, 0.96 if n_hov else 0.88)
+		_canvas.draw_string(font, _banner_next_rect.position + Vector2(0.0, 24.0), "◆ 进入下一章  [N]", HORIZONTAL_ALIGNMENT_CENTER, _banner_next_rect.size.x, 13.0, Color(1.0, 0.94, 0.56))
+		_draw_glass_panel(_banner_retry_rect, Color(0.32, 0.94, 1.0), 2.0 if r_hov else 1.4, true, 0.94 if r_hov else 0.84)
+		_canvas.draw_string(font, _banner_retry_rect.position + Vector2(0.0, 24.0), "再战本章  [R]", HORIZONTAL_ALIGNMENT_CENTER, _banner_retry_rect.size.x, 12.6, Color.WHITE)
+		_draw_glass_panel(_banner_lobby_rect, Color(0.72, 0.80, 0.94), 2.0 if l_hov else 1.4, true, 0.92 if l_hov else 0.82)
+		_canvas.draw_string(font, _banner_lobby_rect.position + Vector2(0.0, 24.0), "返回圣殿地图  [Esc]", HORIZONTAL_ALIGNMENT_CENTER, _banner_lobby_rect.size.x, 12.6, Color(0.88, 0.93, 1.0))
+	else:
+		_banner_next_rect = Rect2()
+		_banner_retry_rect = Rect2(box.position.x + 120.0, btn_y, 240.0, 38.0)
+		_banner_lobby_rect = Rect2(box.end.x - 360.0, btn_y, 240.0, 38.0)
+		var r_hov := _banner_retry_rect.has_point(mpos)
+		var l_hov := _banner_lobby_rect.has_point(mpos)
+		_draw_glass_panel(_banner_retry_rect, Color(0.32, 0.94, 1.0), 2.0 if r_hov else 1.4, true, 0.94 if r_hov else 0.84)
+		_canvas.draw_string(font, _banner_retry_rect.position + Vector2(0.0, 24.0), "◆ 再战一次  [R]", HORIZONTAL_ALIGNMENT_CENTER, _banner_retry_rect.size.x, 13.0, Color.WHITE)
+		_draw_glass_panel(_banner_lobby_rect, Color(1.0, 0.86, 0.36), 2.0 if l_hov else 1.4, true, 0.94 if l_hov else 0.84)
+		_canvas.draw_string(font, _banner_lobby_rect.position + Vector2(0.0, 24.0), "返回圣殿大厅  [Esc]", HORIZONTAL_ALIGNMENT_CENTER, _banner_lobby_rect.size.x, 13.0, Color(1.0, 0.92, 0.52))

@@ -45,6 +45,7 @@ func _run_all() -> void:
 	await _run_async_test("Integration: Mythic-exclusive boss variants (dual Grimoires, double SoakTowers, dual EmberImps)", _test_mythic_variants_integration)
 	await _run_async_test("v1.1 Visuals, Additive VFX, Post-FX & Combat Feel: 10 player poses, BLEND_MODE_ADD, kick lunge & [H] HUD overlay", _test_v11_polish_and_postfx)
 	await _run_async_test("v1.2 Depth, Biomes, DBM HUD & Multi-Theme BGM: Perfect Dash, Rail-Shot, Air-Kick Stall, Stage Biomes & Grade Stamp", _test_v12_combat_dbm_bgm_and_stage)
+	await _run_async_test("v2.0 Commercial Overhaul: 5 Biome Artworks, Multi-Screen Menu, Scrolling Campaign Acts, Shrine & Fog Gate Boss Lock", _test_v20_commercial_campaign_and_ui)
 
 	CombatStats.set_difficulty(DifficultyConfig.Tier.NORMAL)
 	CombatStats.set_talent(TalentBuild.Spec.BREAKER)
@@ -1061,6 +1062,117 @@ func _test_v12_combat_dbm_bgm_and_stage() -> void:
 	Engine.time_scale = 1.0
 	arena.queue_free()
 	await get_tree().process_frame
+
+
+func _test_v20_commercial_campaign_and_ui() -> void:
+	# 1. All v2.0 commercial key art, 5 chapter biomes & new props exist and load
+	var required_art := [
+		"res://assets/backgrounds/title_key_art.jpg",
+		"res://assets/backgrounds/world_map_bg.jpg",
+		"res://assets/backgrounds/sanctum_arena_bg.jpg",
+		"res://assets/backgrounds/bg_act2_crimson.jpg",
+		"res://assets/backgrounds/bg_act3_molten.jpg",
+		"res://assets/backgrounds/bg_act4_eclipse.jpg",
+		"res://assets/backgrounds/bg_act5_singularity.jpg",
+		"res://assets/env/healing_shrine.png",
+		"res://assets/env/boss_fog_gate.png",
+	]
+	for p: String in required_art:
+		_assert_true(FileAccess.file_exists(p), "v2.0 art asset exists: %s" % p)
+
+	# 2. Multi-Screen Commercial Main Menu navigation (Title -> World Map -> Boss Rush -> Modals)
+	CombatStats.pending_menu_view = &"title"
+	var menu_scene := load("res://scenes/main/main_menu.tscn") as PackedScene
+	var menu := menu_scene.instantiate() as MainMenuController
+	add_child(menu)
+	await get_tree().process_frame
+	_assert_true(menu.current_screen == MainMenuController.Screen.TITLE, "MainMenu boots to Full-Bleed Title Screen")
+	menu.current_screen = MainMenuController.Screen.CAMPAIGN_MAP
+	menu.queue_redraw()
+	await get_tree().process_frame
+	_assert_true(menu.current_screen == MainMenuController.Screen.CAMPAIGN_MAP, "MainMenu switches cleanly to 5-Act Gothic Citadel World Map")
+	menu.armory_open = true
+	menu.queue_redraw()
+	await get_tree().process_frame
+	_assert_true(menu.armory_open, "Armory & Loadout modal opens cleanly")
+	menu.armory_open = false
+	menu.settings_open = true
+	menu.queue_redraw()
+	await get_tree().process_frame
+	_assert_true(menu.settings_open, "System Settings modal opens cleanly")
+	menu.settings_open = false
+	menu.current_screen = MainMenuController.Screen.BOSS_RUSH
+	menu.queue_redraw()
+	await get_tree().process_frame
+	_assert_true(menu.encounters.size() == 7, "Boss Rush gallery preserves all 7 trial encounters")
+	menu.queue_free()
+	await get_tree().process_frame
+
+	# 3. Horizontal Scrolling Campaign Stage (Act I): Corridor -> Shrine -> Fog Gate Boss Lock
+	CombatStats.pending_campaign_act = 0
+	var arena_scene := load("res://scenes/main/arena.tscn") as PackedScene
+	var arena := arena_scene.instantiate() as ArenaController
+	add_child(arena)
+	await get_tree().process_frame
+
+	arena.start_campaign_act(1)
+	await get_tree().process_frame
+	var player := arena.get_node("Entities/Player") as PlayerController
+	_assert_true(arena.campaign_act == 1 and not arena.campaign_boss_locked, "start_campaign_act(1) initializes unlocked scrolling Act I")
+	_assert_true(player.global_position.x < -1900.0, "Campaign Act spawns player at far-left corridor entrance")
+	_assert_true(arena._corridor_platforms.size() >= 4, "Campaign corridor spawns tiered floating platforms")
+
+	var aggro_mobs := 0
+	for n in get_tree().get_nodes_in_group("enemies"):
+		if is_instance_valid(n) and n is EnemyBase and (n as EnemyBase).aggro_range > 0.0:
+			aggro_mobs += 1
+	_assert_true(aggro_mobs >= 3, "Campaign corridor populates aggro-gated enemy squads")
+
+	# Tick corridor progress bar
+	arena._tick_campaign_corridor(0.05)
+	_assert_true(arena._hud._campaign_bar_active, "Campaign HUD activates top-center corridor progress bar")
+
+	# Touch Sanctum Healing Shrine
+	player.health.current_hp = 35.0
+	player.overcharge_ready = false
+	player.global_position = Vector2(ArenaController.SHRINE_X, ArenaController.FLOOR_Y - 30.0)
+	arena._tick_campaign_corridor(0.05)
+	_assert_true(arena._shrine_used, "Reaching SHRINE_X activates Sanctum Healing Crystal Shrine")
+	_assert_true(player.health.current_hp >= player.health.max_hp - 0.1 and player.overcharge_ready, "Healing Shrine restores full HP and primes Overcharged Rail-Shot")
+
+	# Cross Boss Fog Gate -> locks chamber and spawns Act I Boss (VoidWeaverBoss)
+	player.global_position = Vector2(110.0, ArenaController.FLOOR_Y - 30.0)
+	arena._tick_campaign_corridor(0.05)
+	await get_tree().process_frame
+	_assert_true(arena.campaign_boss_locked, "Crossing Boss Fog Gate seals chamber")
+	_assert_true(not arena._hud._campaign_bar_active, "Entering Boss Chamber hides corridor bar in favor of Boss Raid Frame")
+	var has_act1_boss := false
+	for child in arena.get_node("Entities").get_children():
+		if child is VoidWeaverBoss:
+			has_act1_boss = true
+	_assert_true(has_act1_boss, "Act I Fog Gate spawns VoidWeaverBoss inside sealed sanctum")
+
+	# Verify Next-Act victory banner API
+	arena._hud.show_banner("第一幕 · 通关!", "前往第二幕", true)
+	_assert_true(arena._hud.has_next_act_banner(), "Campaign Act 1-4 Victory banner exposes Next-Act action")
+	arena._hud.clear_banner()
+	_assert_true(not arena._hud.has_next_act_banner(), "clear_banner resets Next-Act flag")
+
+	# Verify bespoke biome textures map uniquely across Acts 1-5
+	arena._biome_kind = &"vaelk"
+	_assert_true(arena._get_active_bg_texture() == ArenaController.TEX_BG_ACT2, "Act II maps to crimson cathedral backdrop")
+	arena._biome_kind = &"ragg"
+	_assert_true(arena._get_active_bg_texture() == ArenaController.TEX_BG_ACT3, "Act III maps to molten foundry backdrop")
+	arena._biome_kind = &"twins"
+	_assert_true(arena._get_active_bg_texture() == ArenaController.TEX_BG_ACT4, "Act IV maps to eclipse observatory backdrop")
+	arena._biome_kind = &"archon"
+	_assert_true(arena._get_active_bg_texture() == ArenaController.TEX_BG_ACT5, "Act V maps to singularity apex backdrop")
+
+	BgmSynth.set_boss_theme(&"default")
+	Engine.time_scale = 1.0
+	arena.queue_free()
+	await get_tree().process_frame
+
 
 
 

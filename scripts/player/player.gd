@@ -722,8 +722,8 @@ func _update_player_visuals(delta: float) -> void:
 		_sprite.texture = target_tex
 
 		var breath := sin(_anim_clock * 4.2) * 0.022 if (on_floor and absf(velocity.x) < 20.0) else 0.0
-		_sprite.scale = Vector2(0.66 * _squash_scale.x * (1.0 + breath), 0.66 * _squash_scale.y * (1.0 - breath))
-		_sprite.position = Vector2(0.0, -5.0) + _recoil_offset
+		_sprite.scale = Vector2(0.49 * _squash_scale.x * (1.0 + breath), 0.49 * _squash_scale.y * (1.0 - breath))
+		_sprite.position = Vector2(0.0, -18.0) + _recoil_offset
 		_sprite.visible = true
 
 		if _sprite_mat != null:
@@ -750,9 +750,9 @@ func _update_player_visuals(delta: float) -> void:
 				_sprite_mat.set_shader_parameter("rim_strength", 0.0)
 				_sprite_mat.set_shader_parameter("inner_glow", 0.0)
 
-	# Flowing cyan energy scarf physics chain
+	# Flowing cyan energy scarf physics chain (used for high-speed Dash ribbon)
 	if _scarf_points.size() >= 6:
-		var anchor := global_position + Vector2(-float(facing) * 6.0, -14.0)
+		var anchor := global_position + Vector2(-float(facing) * 8.0, -22.0)
 		_scarf_points[0] = anchor
 		for i in range(1, _scarf_points.size()):
 			var prev: Vector2 = _scarf_points[i - 1]
@@ -769,41 +769,40 @@ func _draw() -> void:
 	# Soft ground contact shadow
 	if is_on_floor():
 		draw_set_transform(Vector2(0.0, 23.0), 0.0, Vector2(1.0, 0.28))
-		draw_circle(Vector2.ZERO, 21.0, Color(0.02, 0.03, 0.07, 0.58))
+		draw_circle(Vector2.ZERO, 24.0, Color(0.02, 0.03, 0.07, 0.62))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# Subtle diegetic aim direction chevron arc near player (clear in both 8-way & 360 mouse aim)
 	if not health.is_dead:
 		var aim_ang := aim_dir.angle()
 		var aim_col := Color(1.0, 0.88, 0.34, 0.55) if status.damage_buff_remaining > 0.0 else Color(0.32, 0.92, 1.0, 0.42)
-		draw_arc(Vector2(0.0, -4.0), 35.0, aim_ang - 0.24, aim_ang + 0.24, 10, aim_col, 2.2)
-		var tip := Vector2(0.0, -4.0) + aim_dir * 40.0
-		draw_circle(tip, 2.4, Color(aim_col.r, aim_col.g, aim_col.b, 0.78))
+		draw_arc(Vector2(0.0, -14.0), 42.0, aim_ang - 0.24, aim_ang + 0.24, 10, aim_col, 2.2)
+		var tip := Vector2(0.0, -14.0) + aim_dir * 47.0
+		draw_circle(tip, 2.5, Color(aim_col.r, aim_col.g, aim_col.b, 0.78))
 
 	# Translucent Sprite-Silhouette Dash Afterimages
 	for ghost in _afterimages:
 		var offset: Vector2 = ghost["pos"] - global_position
 		var a: float = ghost["alpha"]
-		var draw_w := 80.0
-		var rect := Rect2(offset + Vector2(-draw_w * 0.5, -draw_w * 0.5 - 5.0), Vector2(draw_w, draw_w))
+		var draw_w := 94.0
+		var rect := Rect2(offset + Vector2(-draw_w * 0.5, -draw_w * 0.5 - 18.0), Vector2(draw_w, draw_w))
 		if facing < 0:
-			rect = Rect2(offset + Vector2(draw_w * 0.5, -draw_w * 0.5 - 5.0), Vector2(-draw_w, draw_w))
-		draw_texture_rect(TEX_DASH, rect, false, Color(0.24, 0.92, 1.0, a * 0.58))
+			rect = Rect2(offset + Vector2(draw_w * 0.5, -draw_w * 0.5 - 18.0), Vector2(-draw_w, draw_w))
+		draw_texture_rect(TEX_DASH, rect, false, Color(0.24, 0.92, 1.0, a * 0.56))
 
-	# Flowing glowing cyan/gold scarf behind knight
-	if _scarf_points.size() >= 2 and not health.is_dead:
-		var scarf_col := Color(1.0, 0.88, 0.28, 0.92) if status.damage_buff_remaining > 0.0 else Color(0.26, 0.92, 1.0, 0.92)
+	# Subtle arcane slipstream ribbon ONLY during high-speed Charge Dash (hand-drawn cape handles idle/run!)
+	if _charge_timer > 0.0 and _scarf_points.size() >= 2 and not health.is_dead:
+		var scarf_col := Color(1.0, 0.88, 0.28, 0.85) if status.damage_buff_remaining > 0.0 else Color(0.26, 0.92, 1.0, 0.85)
 		for i in range(_scarf_points.size() - 1):
 			var p1: Vector2 = _scarf_points[i] - global_position
 			var p2: Vector2 = _scarf_points[i + 1] - global_position
-			var w := lerpf(6.8, 1.8, float(i) / float(_scarf_points.size() - 1))
-			draw_line(p1, p2, Color(scarf_col.r, scarf_col.g, scarf_col.b, 0.36), w + 5.0, true)
+			var w := lerpf(5.5, 1.4, float(i) / float(_scarf_points.size() - 1))
+			draw_line(p1, p2, Color(scarf_col.r, scarf_col.g, scarf_col.b, 0.30), w + 4.0, true)
 			draw_line(p1, p2, scarf_col, w, true)
-			draw_line(p1, p2, Color(1.0, 1.0, 1.0, 0.45), maxf(1.0, w * 0.35), true)
 
 	# Empowered interrupt aura
 	if status.damage_buff_remaining > 0.0:
-		draw_arc(Vector2(0.0, -4.0), 36.0, _anim_clock * 4.5, _anim_clock * 4.5 + PI * 1.4, 28, Color(1.0, 0.86, 0.28, 0.78), 2.6)
+		draw_arc(Vector2(0.0, -14.0), 46.0, _anim_clock * 4.5, _anim_clock * 4.5 + PI * 1.4, 28, Color(1.0, 0.86, 0.28, 0.78), 2.6)
 
 	# Casting arcane glyph beneath player
 	if cast_bar.is_casting:
@@ -815,7 +814,7 @@ func _draw() -> void:
 
 	# Diegetic Overcharged Rail-Shot glowing plasma orb at arm-cannon tip!
 	if overcharge_ready and not health.is_dead:
-		var cannon_tip := aim_dir * 25.0 + Vector2(0.0, -4.0)
+		var cannon_tip := aim_dir * 34.0 + Vector2(0.0, -14.0)
 		var pulse_r := 11.0 + 3.0 * sin(_anim_clock * 16.0)
 		draw_circle(cannon_tip, pulse_r * 1.4, Color(1.0, 0.88, 0.30, 0.28))
 		draw_arc(cannon_tip, pulse_r, _anim_clock * 9.0, _anim_clock * 9.0 + PI * 1.5, 18, Color(1.0, 0.94, 0.45, 0.95), 2.4)
@@ -823,7 +822,7 @@ func _draw() -> void:
 
 	# Crisp cross-star muzzle flare at arm-cannon tip
 	if _muzzle_flash_timer > 0.0:
-		var gun_end := aim_dir * 26.0 + Vector2(0.0, -4.0)
+		var gun_end := aim_dir * 34.0 + Vector2(0.0, -14.0)
 		var m_col := Color(1.0, 0.88, 0.35) if status.damage_buff_remaining > 0.0 else Color(0.28, 0.94, 1.0)
 		var perp := Vector2(-aim_dir.y, aim_dir.x)
 		draw_circle(gun_end, 15.0, Color(m_col.r, m_col.g, m_col.b, 0.42))

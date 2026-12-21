@@ -74,15 +74,15 @@ const TEX_PILLAR_BROKEN := preload("res://assets/env/arena_pillar_broken.png")
 func _draw() -> void:
 	var w := pillar_size.x
 	var h := pillar_size.y
-	var draw_w := 60.0
-	var draw_h := h + 18.0
-	var tex_rect := Rect2(-draw_w * 0.5, -draw_h + 6.0, draw_w, draw_h)
+	var draw_w := 78.0
+	var draw_h := 168.0
+	var tex_rect := Rect2(-draw_w * 0.5, -draw_h + 4.0, draw_w, draw_h)
 
 	if is_intact:
 		draw_texture_rect(TEX_PILLAR, tex_rect, false)
 		var font := ThemeDB.fallback_font
 		if font != null:
-			draw_string(font, Vector2(-42.0, -h - 18.0), "引撞立柱", HORIZONTAL_ALIGNMENT_CENTER, 84.0, 11.5, Color(1.0, 0.90, 0.48))
+			draw_string(font, Vector2(-46.0, -draw_h - 6.0), "引撞立柱", HORIZONTAL_ALIGNMENT_CENTER, 92.0, 11.5, Color(1.0, 0.90, 0.48))
 	else:
 		draw_texture_rect(TEX_PILLAR_BROKEN, tex_rect, false)
 		var ratio := clampf(respawn_elapsed / maxf(0.1, respawn_duration), 0.0, 1.0)

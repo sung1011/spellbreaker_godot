@@ -6,9 +6,19 @@ enum EncounterMode { ELITE_ONLY, BOSS_ONLY, GAUNTLET, VAELK_ONLY, RAGG_ONLY, TRA
 const FLOOR_Y := 638.0
 const ARENA_W := 1280.0
 const ARENA_H := 720.0
+const CORRIDOR_LEFT_X := -2240.0
+const SHRINE_X := -340.0
+const FOG_GATE_X := -56.0
+
 const TEX_ARENA_BG := preload("res://assets/backgrounds/sanctum_arena_bg.jpg")
+const TEX_BG_ACT2 := preload("res://assets/backgrounds/bg_act2_crimson.jpg")
+const TEX_BG_ACT3 := preload("res://assets/backgrounds/bg_act3_molten.jpg")
+const TEX_BG_ACT4 := preload("res://assets/backgrounds/bg_act4_eclipse.jpg")
+const TEX_BG_ACT5 := preload("res://assets/backgrounds/bg_act5_singularity.jpg")
 const TEX_PLAT_MID := preload("res://assets/env/platform_mid.png")
 const TEX_PLAT_P2 := preload("res://assets/env/platform_p2.png")
+const TEX_HEALING_SHRINE := preload("res://assets/env/healing_shrine.png")
+const TEX_BOSS_GATE := preload("res://assets/env/boss_fog_gate.png")
 const POST_FX_SHADER := preload("res://assets/shaders/arena_post_fx.gdshader")
 
 var _camera: Camera2D
@@ -17,11 +27,21 @@ var _hud: CombatHUD
 var _pause_overlay: PauseOverlay
 var _tutorial_ctrl: TutorialController = null
 var _entities_root: Node2D
+var _left_arena_wall: StaticBody2D = null
 var _p2_platforms: Array[StaticBody2D] = []
 var _p2_platforms_active: bool = false
+var _corridor_platforms: Array[StaticBody2D] = []
+var _corridor_plat_visuals: Array[Dictionary] = []
 var _pillars: Array[ArenaPillar] = []
 var _pillars_active: bool = false
 var _active_boss: EnemyBase = null
+
+# v2.0 Full Horizontal Scrolling Campaign Stage State
+var campaign_act: int = 0 # 0 = direct arena/boss rush, 1..5 = full scrolling campaign act
+var campaign_boss_locked: bool = false
+var _shrine_used: bool = false
+var _hazard_timer: float = 1.6
+var _camera_world_x: float = 640.0
 
 var _post_fx_layer: CanvasLayer = null
 var _post_fx_mat: ShaderMaterial = null
@@ -80,13 +100,15 @@ func _ready() -> void:
 	_hud.layer = 10
 	add_child(_hud)
 	_hud.bind_player(_player)
-	_hud.banner_restart_requested.connect(func() -> void: _start_mode(_current_mode))
+	_hud.banner_restart_requested.connect(_restart_current_run)
 	_hud.banner_lobby_requested.connect(_return_to_lobby)
+	if _hud.has_signal("banner_next_act_requested"):
+		_hud.banner_next_act_requested.connect(_advance_next_campaign_act)
 
 	_pause_overlay = PauseOverlay.new()
 	_pause_overlay.name = "PauseOverlay"
 	add_child(_pause_overlay)
-	_pause_overlay.restart_requested.connect(func() -> void: _start_mode(_current_mode))
+	_pause_overlay.restart_requested.connect(_restart_current_run)
 	_pause_overlay.difficulty_cycled.connect(_on_cycle_difficulty)
 	_pause_overlay.talent_cycled.connect(_on_cycle_talent)
 	_pause_overlay.aim_toggled.connect(_on_toggle_aim)
@@ -107,11 +129,17 @@ func _ready() -> void:
 	GameEvents.player_died.connect(_on_player_died)
 	GameEvents.arena_phase_changed.connect(_on_arena_phase_changed)
 
-	var initial_mode: EncounterMode = EncounterMode.GAUNTLET
-	if CombatStats.pending_encounter_mode >= 0:
-		initial_mode = CombatStats.pending_encounter_mode as EncounterMode
+	if CombatStats.pending_campaign_act >= 1 and CombatStats.pending_campaign_act <= 5:
+		var act_to_start := CombatStats.pending_campaign_act
+		CombatStats.pending_campaign_act = 0
 		CombatStats.pending_encounter_mode = -1
-	_start_mode(initial_mode)
+		start_campaign_act(act_to_start)
+	else:
+		var initial_mode: EncounterMode = EncounterMode.GAUNTLET
+		if CombatStats.pending_encounter_mode >= 0:
+			initial_mode = CombatStats.pending_encounter_mode as EncounterMode
+			CombatStats.pending_encounter_mode = -1
+		_start_mode(initial_mode)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -159,7 +187,23 @@ func _unhandled_input(event: InputEvent) -> void:
 			if _hud != null:
 				_hud.toggle_help_overlay()
 	if not _pause_overlay.is_open and event.is_action_pressed("restart"):
+		_restart_current_run()
+	elif not _pause_overlay.is_open and event is InputEventKey and event.pressed and not event.echo:
+		var kev2 := event as InputEventKey
+		if kev2.physical_keycode == KEY_N and campaign_act >= 1 and campaign_act < 5 and _hud != null and _hud.has_next_act_banner():
+			_advance_next_campaign_act()
+
+
+func _restart_current_run() -> void:
+	if campaign_act >= 1 and campaign_act <= 5:
+		start_campaign_act(campaign_act)
+	else:
 		_start_mode(_current_mode)
+
+
+func _advance_next_campaign_act() -> void:
+	if campaign_act >= 1 and campaign_act < 5:
+		start_campaign_act(campaign_act + 1)
 
 
 func toggle_fullscreen() -> void:
@@ -174,8 +218,8 @@ func _on_cycle_difficulty() -> void:
 	var new_tier := CombatStats.cycle_difficulty()
 	var prof := DifficultyConfig.get_profile(new_tier)
 	SaveManager.save_preferences(CombatStats.difficulty_tier, CombatStats.talent_spec)
-	_start_mode(_current_mode)
-	CombatFeel.spawn_text(Vector2(640.0, 210.0), "难度切换: [%s]" % prof["name"], prof["color"], 1.45)
+	_restart_current_run()
+	CombatFeel.spawn_text(Vector2(_camera_world_x, 210.0), "难度切换: [%s]" % prof["name"], prof["color"], 1.45)
 
 
 func _on_cycle_talent() -> void:
@@ -215,12 +259,14 @@ func _on_toggle_sfx() -> void:
 func _on_toggle_bgm() -> void:
 	var next_muted := not BgmSynth.muted
 	SaveManager.set_setting("bgm_muted", next_muted)
-	CombatFeel.spawn_text(Vector2(640.0, 180.0), "BGM: %s" % ("已静音" if next_muted else "已开启"), Color(0.82, 0.88, 0.96), 1.15)
+	CombatFeel.spawn_text(Vector2(_camera_world_x, 180.0), "BGM: %s" % ("已静音" if next_muted else "已开启"), Color(0.82, 0.88, 0.96), 1.15)
 
 
 func _return_to_lobby() -> void:
 	get_tree().paused = false
+	BgmSynth.set_boss_theme(&"default")
 	BgmSynth.set_intensity(0)
+	CombatStats.pending_menu_view = &"map" if campaign_act >= 1 else &"boss_rush"
 	get_tree().change_scene_to_file("res://scenes/main/main_menu.tscn")
 
 
@@ -262,14 +308,21 @@ func _process(delta: float) -> void:
 			cos(_env_time * 79.0) * mag * 0.7 + randf_range(-mag * 0.35, mag * 0.35)
 		)
 
-	# Subtle dynamic combat framing toward Player + Boss midpoint (strictly clamped within 1280x720)
+	# Smooth horizontal scrolling Camera2D in Campaign Corridor, locking cleanly to 640.0 inside Boss Chamber
+	var target_cam_x := ARENA_W * 0.5
+	if campaign_act > 0 and not campaign_boss_locked and _player != null and is_instance_valid(_player):
+		target_cam_x = clampf(_player.global_position.x + 115.0, CORRIDOR_LEFT_X + ARENA_W * 0.5, ARENA_W * 0.5)
+	_camera_world_x = lerpf(_camera_world_x, target_cam_x, minf(1.0, delta * 7.2))
+	_camera.position = Vector2(_camera_world_x, ARENA_H * 0.5)
+
+	# Subtle dynamic combat framing toward Player + Boss midpoint (clamped within active viewport)
 	var desired_focus := Vector2.ZERO
 	if _player != null and is_instance_valid(_player):
 		var focus_pt := _player.global_position
 		if _active_boss != null and is_instance_valid(_active_boss) and not _active_boss.health.is_dead:
 			focus_pt = focus_pt.lerp(_active_boss.global_position, 0.48)
 		desired_focus = Vector2(
-			clampf((focus_pt.x - ARENA_W * 0.5) * 0.038, -14.0, 14.0),
+			clampf((focus_pt.x - _camera_world_x) * 0.038, -14.0, 14.0),
 			clampf((focus_pt.y - ARENA_H * 0.5) * 0.025, -8.0, 8.0)
 		)
 	_camera_focus_offset = _camera_focus_offset.lerp(desired_focus, minf(1.0, delta * 4.5))
@@ -287,6 +340,10 @@ func _process(delta: float) -> void:
 	var max_oy := maxf(0.0, (ARENA_H * 0.5) * (1.0 - 1.0 / final_zoom))
 	var total_off := _camera_focus_offset + _camera_kick_offset + shake_vec
 	_camera.offset = Vector2(clampf(total_off.x, -max_ox, max_ox), clampf(total_off.y, -max_oy, max_oy))
+
+	# Tick Campaign Corridor Shrine, Hazards & Boss Fog Gate
+	if campaign_act > 0 and not campaign_boss_locked:
+		_tick_campaign_corridor(delta)
 
 	# Tick Full-Screen Post-Process Shader uniforms
 	if _chroma_timer > 0.0:
@@ -310,6 +367,46 @@ func _process(delta: float) -> void:
 	_tick_mythic_plus_affixes(delta)
 
 
+func _tick_campaign_corridor(delta: float) -> void:
+	if _player == null or not is_instance_valid(_player) or _player.health.is_dead:
+		return
+
+	# Update top-center Campaign Stage Progress Bar in HUD
+	var prog := clampf((_player.global_position.x - (CORRIDOR_LEFT_X + 120.0)) / absf(CORRIDOR_LEFT_X + 120.0), 0.0, 1.0)
+	var alive_mobs := 0
+	for n in get_tree().get_nodes_in_group("enemies"):
+		if is_instance_valid(n) and n is EnemyBase and not (n as EnemyBase).health.is_dead:
+			alive_mobs += 1
+	if _hud != null and _hud.has_method("set_campaign_progress"):
+		_hud.set_campaign_progress(true, _get_act_title(campaign_act), prog, alive_mobs, _shrine_used)
+
+	# Interactive Sanctum Healing Crystal Shrine at SHRINE_X (-340)
+	if not _shrine_used and absf(_player.global_position.x - SHRINE_X) <= 84.0:
+		_shrine_used = true
+		_player.health.heal(_player.health.max_hp)
+		_player.charge_ability.grant_charge(_player.charge_ability.max_charges)
+		_player.overcharge_ready = true
+		GameEvents.player_damaged.emit(_player.health.current_hp, _player.health.max_hp)
+		SfxSynth.play(&"skill_ready", 0.02, 2.5)
+		CombatVfx.spawn_boss_phase_burst(Vector2(SHRINE_X, FLOOR_Y - 40.0), Color(0.28, 1.0, 0.72))
+		CombatFeel.spawn_text(Vector2(SHRINE_X, FLOOR_Y - 140.0), "★ 圣殿泉水祝福：生命全满 · 蓄力重炮就绪!", Color(0.35, 1.0, 0.76), 1.35)
+
+	# Act 3 Molten Foundry corridor magma floor vents
+	if campaign_act == 3 and _player.global_position.x < -460.0:
+		_hazard_timer -= delta
+		if _hazard_timer <= 0.0:
+			_hazard_timer = 2.6
+			var vent_x := clampf(_player.global_position.x + randf_range(-60.0, 120.0), CORRIDOR_LEFT_X + 180.0, -500.0)
+			var atk := CombatAttack.make(16.0, null, 0.0, false, 0.0, Vector2(0.0, -180.0), &"magma_circle")
+			var vent := TelegraphZone.new()
+			vent.setup_circle(Vector2(vent_x, FLOOR_Y - 14.0), 62.0, 0.95, 0.22, atk, true, Color(1.0, 0.38, 0.14), &"laser")
+			_entities_root.add_child(vent)
+
+	# Stepping through the Boss Fog Gate seals the chamber and begins the Boss Fight!
+	if _player.global_position.x >= 84.0:
+		_enter_campaign_boss_chamber()
+
+
 func _tick_mythic_plus_affixes(delta: float) -> void:
 	if not CombatStats.encounter_active or CombatStats.active_affixes.is_empty():
 		return
@@ -329,7 +426,8 @@ func _tick_mythic_plus_affixes(delta: float) -> void:
 					orb_count += 1
 			if orb_count < 2:
 				var orb := ExplosiveOrb.new()
-				orb.global_position = Vector2(randf_range(340.0, 940.0), randf_range(490.0, 565.0))
+				var base_x := clampf(_camera_world_x, CORRIDOR_LEFT_X + 640.0, ARENA_W * 0.5)
+				orb.global_position = Vector2(base_x + randf_range(-280.0, 280.0), randf_range(490.0, 565.0))
 				_entities_root.add_child(orb)
 
 	if bool(mods["has_volcanic"]):
@@ -372,19 +470,40 @@ func _build_camera() -> void:
 
 
 func _build_arena_geometry() -> void:
-	# Floor & Side Walls (Layer 1 = World)
-	_add_solid_rect(Vector2(ARENA_W * 0.5, FLOOR_Y + 42.0), Vector2(ARENA_W, 84.0), false)
-	_add_solid_rect(Vector2(18.0, ARENA_H * 0.5), Vector2(36.0, ARENA_H), false)
-	_add_solid_rect(Vector2(ARENA_W - 18.0, ARENA_H * 0.5), Vector2(36.0, ARENA_H), false)
-	_add_solid_rect(Vector2(ARENA_W * 0.5, -20.0), Vector2(ARENA_W, 40.0), false)
+	# Extended Floor & Ceiling spanning Campaign Corridor (-2240..0) + Boss Sanctum Chamber (0..1280)
+	var total_w := ARENA_W - CORRIDOR_LEFT_X + 160.0
+	var center_x := (CORRIDOR_LEFT_X + ARENA_W) * 0.5
+	_add_solid_rect(Vector2(center_x, FLOOR_Y + 42.0), Vector2(total_w, 84.0), false)
+	_add_solid_rect(Vector2(center_x, -20.0), Vector2(total_w, 40.0), false)
 
-	# Always-available mid-height tactical one-way platform
+	# Far-left corridor wall + Right arena wall + Toggleable Boss Chamber Gate Wall (x = 18.0)
+	_add_solid_rect(Vector2(CORRIDOR_LEFT_X - 18.0, ARENA_H * 0.5), Vector2(36.0, ARENA_H), false)
+	_left_arena_wall = _add_solid_rect(Vector2(18.0, ARENA_H * 0.5), Vector2(36.0, ARENA_H), false)
+	_add_solid_rect(Vector2(ARENA_W - 18.0, ARENA_H * 0.5), Vector2(36.0, ARENA_H), false)
+
+	# Always-available mid-height tactical one-way platform inside Boss Chamber
 	_add_solid_rect(Vector2(640.0, 505.0), Vector2(220.0, 16.0), true)
 
 	# Phase 2 high floating one-way platforms (raised when Boss enters Phase 2!)
 	_p2_platforms.append(_add_solid_rect(Vector2(310.0, 448.0), Vector2(210.0, 16.0), true))
 	_p2_platforms.append(_add_solid_rect(Vector2(970.0, 448.0), Vector2(210.0, 16.0), true))
 	_set_p2_platforms_enabled(false)
+
+
+func _set_left_arena_wall_enabled(enabled: bool) -> void:
+	if _left_arena_wall == null:
+		return
+	var col := _left_arena_wall.get_child(0) as CollisionShape2D
+	if col != null:
+		col.set_deferred("disabled", not enabled)
+
+
+func _clear_corridor_platforms() -> void:
+	for p in _corridor_platforms:
+		if is_instance_valid(p):
+			p.queue_free()
+	_corridor_platforms.clear()
+	_corridor_plat_visuals.clear()
 
 
 func _build_sanctum_pillars() -> void:
@@ -436,6 +555,7 @@ func _clear_combat_nodes() -> void:
 	if _tutorial_ctrl != null and is_instance_valid(_tutorial_ctrl):
 		_tutorial_ctrl.queue_free()
 	_tutorial_ctrl = null
+	_clear_corridor_platforms()
 	for child in _entities_root.get_children():
 		if child != _player:
 			child.queue_free()
@@ -446,6 +566,15 @@ func _clear_combat_nodes() -> void:
 
 
 func _start_mode(mode: EncounterMode) -> void:
+	campaign_act = 0
+	campaign_boss_locked = true
+	_shrine_used = false
+	_camera_world_x = ARENA_W * 0.5
+	_camera.position = Vector2(_camera_world_x, ARENA_H * 0.5)
+	_set_left_arena_wall_enabled(true)
+	if _hud != null and _hud.has_method("set_campaign_progress"):
+		_hud.set_campaign_progress(false, "", 0.0, 0, false)
+
 	_current_mode = mode
 	_gauntlet_stage = 0
 	_affix_explosive_timer = 5.0
@@ -454,6 +583,8 @@ func _start_mode(mode: EncounterMode) -> void:
 	CombatFeel.reset_interrupt_streak()
 	CombatStats.reset(true)
 	_hud.clear_banner()
+	if _hud.has_method("set_campaign_progress"):
+		_hud.set_campaign_progress(false, "", 0.0, 0, false)
 	_clear_combat_nodes()
 	_set_p2_platforms_enabled(false)
 	_set_pillars_enabled(false)
@@ -461,6 +592,8 @@ func _start_mode(mode: EncounterMode) -> void:
 
 	match mode:
 		EncounterMode.TUTORIAL:
+			_biome_kind = &"default"
+			BgmSynth.set_boss_theme(&"default")
 			BgmSynth.set_intensity(0)
 			_hud.set_mode_label("3 步新手教学关")
 			_tutorial_ctrl = TutorialController.new()
@@ -471,10 +604,14 @@ func _start_mode(mode: EncounterMode) -> void:
 			)
 			_tutorial_ctrl.start(_player, _entities_root, FLOOR_Y)
 		EncounterMode.TRAINING_ROOM:
+			_biome_kind = &"default"
+			BgmSynth.set_boss_theme(&"default")
 			BgmSynth.set_intensity(0)
 			_hud.set_mode_label("训练木桩房 (三色读条练习)")
 			_spawn_training_room()
 		EncounterMode.ELITE_ONLY:
+			_biome_kind = &"void"
+			BgmSynth.set_boss_theme(&"default")
 			BgmSynth.set_intensity(1)
 			_hud.set_mode_label("精英试炼·奥术巡逻兵")
 			_spawn_elite()
@@ -499,10 +636,199 @@ func _start_mode(mode: EncounterMode) -> void:
 			_hud.set_mode_label("Boss 5·大断法审判长奥术奇点")
 			_spawn_archon_boss()
 		EncounterMode.GAUNTLET:
+			_biome_kind = &"void"
 			BgmSynth.set_intensity(1)
 			_hud.set_mode_label("全连战 (1/6 精英热身)")
 			_gauntlet_stage = 1
 			_spawn_elite()
+
+
+func start_campaign_act(act: int) -> void:
+	campaign_act = clampi(act, 1, 5)
+	campaign_boss_locked = false
+	_shrine_used = false
+	_hazard_timer = 1.8
+	_gauntlet_stage = 0
+	_affix_explosive_timer = 5.0
+	_affix_volcanic_timer = 4.0
+	_affix_grievous_timer = 2.0
+
+	match campaign_act:
+		1:
+			_current_mode = EncounterMode.BOSS_ONLY
+		2:
+			_current_mode = EncounterMode.VAELK_ONLY
+		3:
+			_current_mode = EncounterMode.RAGG_ONLY
+		4:
+			_current_mode = EncounterMode.TWINS_ONLY
+		_:
+			_current_mode = EncounterMode.ARCHON_ONLY
+
+	CombatFeel.reset_interrupt_streak()
+	CombatStats.reset(true)
+	_hud.clear_banner()
+	_clear_combat_nodes()
+	_set_p2_platforms_enabled(false)
+	_set_pillars_enabled(campaign_act == 2)
+	_set_left_arena_wall_enabled(false)
+
+	_apply_act_biome(campaign_act)
+	_player.reset_for_encounter(Vector2(CORRIDOR_LEFT_X + 160.0, FLOOR_Y - 30.0))
+	_camera_world_x = CORRIDOR_LEFT_X + ARENA_W * 0.5
+	_camera.position = Vector2(_camera_world_x, ARENA_H * 0.5)
+
+	_build_campaign_corridor(campaign_act)
+	var title := _get_act_title(campaign_act)
+	_hud.set_mode_label(title)
+	if _hud != null and _hud.has_method("show_cinematic_ribbon"):
+		_hud.show_cinematic_ribbon(title, _get_act_subtitle(campaign_act), _target_biome_ray_col, 2.2)
+	SfxSynth.play(&"boss_intro", 0.02, -1.5)
+
+
+func _get_act_title(act: int) -> String:
+	match act:
+		1:
+			return "第一幕 · 幽影长廊"
+		2:
+			return "第二幕 · 猩红裁判所"
+		3:
+			return "第三幕 · 熔核锻炉"
+		4:
+			return "第四幕 · 日月星象塔"
+		_:
+			return "第五幕 · 奥术奇点圣坛"
+
+
+func _get_act_subtitle(act: int) -> String:
+	match act:
+		1:
+			return "ACT I  //  肃清虚空守卫 · 穿越圣殿雾门讨伐艾尔德"
+		2:
+			return "ACT II  //  打断祭司祈祷 · 迎战大裁判官瓦尔克"
+		3:
+			return "ACT III  //  跨越熔岩地热 · 击晕火灵直面炎魔拉格"
+		4:
+			return "ACT IV  //  登临星象高台 · 挑战日月双子魔导"
+		_:
+			return "ACT V  //  突破圣坛禁军 · 终结大断法审判长奥术奇点"
+
+
+func _apply_act_biome(act: int) -> void:
+	_phase_intensity = 0.0
+	match act:
+		1:
+			_biome_kind = &"void"
+			_target_biome_tint = Color(1.02, 0.88, 1.16)
+			_target_biome_ray_col = Color(0.76, 0.36, 1.0)
+			_target_biome_floor_col = Color(0.80, 0.44, 1.0)
+		2:
+			_biome_kind = &"vaelk"
+			_target_biome_tint = Color(1.10, 0.94, 0.84)
+			_target_biome_ray_col = Color(1.0, 0.78, 0.28)
+			_target_biome_floor_col = Color(1.0, 0.68, 0.28)
+		3:
+			_biome_kind = &"ragg"
+			_target_biome_tint = Color(1.16, 0.86, 0.76)
+			_target_biome_ray_col = Color(1.0, 0.44, 0.16)
+			_target_biome_floor_col = Color(1.0, 0.52, 0.20)
+		4:
+			_biome_kind = &"twins"
+			_target_biome_tint = Color(1.02, 0.98, 1.08)
+			_target_biome_ray_col = Color(1.0, 0.84, 0.38)
+			_target_biome_floor_col = Color(0.38, 0.86, 1.0)
+		_:
+			_biome_kind = &"archon"
+			_target_biome_tint = Color(0.88, 0.98, 1.16)
+			_target_biome_ray_col = Color(0.28, 0.92, 1.0)
+			_target_biome_floor_col = Color(0.36, 0.92, 1.0)
+	_biome_tint = _target_biome_tint
+	_biome_ray_col = _target_biome_ray_col
+	_biome_floor_col = _target_biome_floor_col
+	BgmSynth.set_boss_theme(_biome_kind)
+	BgmSynth.set_intensity(1)
+
+
+func _add_corridor_platform(center: Vector2, width: float, use_p2_style: bool = false) -> void:
+	var body := _add_solid_rect(center, Vector2(width, 16.0), true)
+	_corridor_platforms.append(body)
+	_corridor_plat_visuals.append({
+		"center": center,
+		"width": width + 24.0,
+		"p2": use_p2_style,
+	})
+
+
+func _spawn_corridor_mob(mob: EnemyBase, pos: Vector2, hp_scale: float = 0.62) -> void:
+	mob.aggro_range = 700.0
+	mob.max_hp = mob.max_hp * hp_scale
+	mob.global_position = pos
+	_entities_root.add_child(mob)
+
+
+func _build_campaign_corridor(act: int) -> void:
+	# Multi-tier sculpted gothic platforming path from x=-2240 toward Boss Fog Gate x=-56
+	_add_corridor_platform(Vector2(-1800.0, 486.0), 210.0, false)
+	_add_corridor_platform(Vector2(-1480.0, 412.0), 220.0, act == 1 or act == 5)
+	_add_corridor_platform(Vector2(-1140.0, 486.0), 230.0, false)
+	_add_corridor_platform(Vector2(-820.0, 412.0), 220.0, act >= 4)
+	_add_corridor_platform(Vector2(-560.0, 486.0), 190.0, false)
+
+	# Zone 1 Vanguard (x ≈ -1640..-1440) + Zone 2 Gatekeepers (x ≈ -960..-740) tailored to each Act!
+	match act:
+		1:
+			_spawn_corridor_mob(ArcaneSentinel.new(), Vector2(-1620.0, FLOOR_Y - 38.0), 0.55)
+			_spawn_corridor_mob(VoidGrimoire.new(), Vector2(-1480.0, 386.0), 0.80)
+			_spawn_corridor_mob(ArcaneSentinel.new(), Vector2(-940.0, FLOOR_Y - 38.0), 0.65)
+			_spawn_corridor_mob(VoidGrimoire.new(), Vector2(-820.0, 380.0), 0.85)
+		2:
+			_spawn_corridor_mob(ArcaneSentinel.new(), Vector2(-1600.0, FLOOR_Y - 38.0), 0.60)
+			_spawn_corridor_mob(PrayerPriest.new(), Vector2(-1480.0, 392.0), 0.85)
+			_spawn_corridor_mob(ArcaneSentinel.new(), Vector2(-960.0, FLOOR_Y - 38.0), 0.68)
+			_spawn_corridor_mob(PrayerPriest.new(), Vector2(-820.0, 388.0), 0.90)
+		3:
+			_spawn_corridor_mob(ArcaneSentinel.new(), Vector2(-1580.0, FLOOR_Y - 38.0), 0.62)
+			_spawn_corridor_mob(EmberImp.new(), Vector2(-1440.0, FLOOR_Y - 52.0), 0.85)
+			_spawn_corridor_mob(ArcaneSentinel.new(), Vector2(-940.0, FLOOR_Y - 38.0), 0.70)
+			_spawn_corridor_mob(EmberImp.new(), Vector2(-810.0, FLOOR_Y - 52.0), 0.90)
+		4:
+			_spawn_corridor_mob(ArcaneSentinel.new(), Vector2(-1600.0, FLOOR_Y - 38.0), 0.65)
+			_spawn_corridor_mob(VoidGrimoire.new(), Vector2(-1480.0, 386.0), 0.90)
+			_spawn_corridor_mob(ArcaneSentinel.new(), Vector2(-960.0, FLOOR_Y - 38.0), 0.72)
+			_spawn_corridor_mob(PrayerPriest.new(), Vector2(-820.0, 386.0), 0.95)
+		_:
+			_spawn_corridor_mob(ArcaneSentinel.new(), Vector2(-1600.0, FLOOR_Y - 38.0), 0.72)
+			_spawn_corridor_mob(EmberImp.new(), Vector2(-1450.0, FLOOR_Y - 52.0), 0.95)
+			_spawn_corridor_mob(ArcaneSentinel.new(), Vector2(-1020.0, FLOOR_Y - 38.0), 0.75)
+			_spawn_corridor_mob(ArcaneSentinel.new(), Vector2(-820.0, 382.0), 0.65)
+
+
+func _enter_campaign_boss_chamber() -> void:
+	campaign_boss_locked = true
+	_set_left_arena_wall_enabled(true)
+	if _hud != null and _hud.has_method("set_campaign_progress"):
+		_hud.set_campaign_progress(false, "", 1.0, 0, true)
+
+	# Clean up any leftover corridor mobs behind the sealed Fog Gate
+	for child in _entities_root.get_children():
+		if child != _player and child is Node2D and (child as Node2D).global_position.x < 0.0:
+			child.queue_free()
+
+	CombatVfx.spawn_ring(Vector2(28.0, FLOOR_Y - 110.0), _target_biome_ray_col, 24.0, 190.0, 0.36, 7.0)
+	CombatFeel.shake(8.0, 0.28)
+	CombatFeel.chroma_pulse(0.014, 0.25)
+
+	match campaign_act:
+		1:
+			_spawn_major_boss()
+		2:
+			_spawn_vaelk_boss()
+		3:
+			_spawn_ragg_boss()
+		4:
+			_spawn_twins_boss()
+		_:
+			_spawn_archon_boss()
 
 
 func _spawn_training_room() -> void:
@@ -644,7 +970,10 @@ func _on_enemy_defeated(enemy: EnemyBase) -> void:
 		)
 	elif enemy is ArchonSingularityBoss or enemy is TwinArcanistsBoss or enemy is FlamecallerRaggBoss or enemy is InquisitorVaelkBoss or enemy is VoidWeaverBoss or _current_mode == EncounterMode.ELITE_ONLY:
 		GameEvents.encounter_cleared.emit(enemy.display_name)
-		var rec_res := SaveManager.record_encounter_clear(_get_current_encounter_key(), CombatStats.get_summary())
+		var summary := CombatStats.get_summary()
+		var rec_res := SaveManager.record_encounter_clear(_get_current_encounter_key(), summary)
+		if campaign_act >= 1 and campaign_act <= 5:
+			SaveManager.record_encounter_clear("campaign_act_%d" % campaign_act, summary)
 		var tags := PackedStringArray()
 		if bool(rec_res.get("is_new_best_grade", false)):
 			tags.append("★新最佳评级")
@@ -653,7 +982,10 @@ func _on_enemy_defeated(enemy: EnemyBase) -> void:
 		if bool(rec_res.get("earned_no_hit_now", false)):
 			tags.append("★无伤徽章解锁")
 		var suffix := ("  " + " ".join(tags)) if not tags.is_empty() else ""
-		_hud.show_banner("试炼通过!" + suffix, "已击败 %s — 按 R 重开 / Esc 暂停与返回大厅" % enemy.display_name)
+		var can_next := (campaign_act >= 1 and campaign_act < 5)
+		var title_win := ("%s · 通关!" % _get_act_title(campaign_act)) if campaign_act >= 1 else "试炼通过!"
+		var sub_win := ("已击败 %s — 点击进入下一章或按 [N] 继续征途" % enemy.display_name) if can_next else ("已击败 %s — 点击下方按钮或按 R 重开 / Esc 返回" % enemy.display_name)
+		_hud.show_banner(title_win + suffix, sub_win, can_next)
 
 
 func _get_current_encounter_key() -> String:
@@ -804,164 +1136,150 @@ func _on_impact_frame_requested(color: Color, duration: float) -> void:
 	_impact_flash_timer = maxf(_impact_flash_timer, duration)
 
 
-func _draw() -> void:
-	# 1. High-craft Gothic-Arcane Sanctum Cathedral backdrop aligned to FLOOR_Y
-	draw_texture_rect(TEX_ARENA_BG, Rect2(0.0, 0.0, ARENA_W, ARENA_H), false)
+func _get_active_bg_texture() -> Texture2D:
+	match _biome_kind:
+		&"vaelk":
+			return TEX_BG_ACT2
+		&"ragg":
+			return TEX_BG_ACT3
+		&"twins":
+			return TEX_BG_ACT4
+		&"archon":
+			return TEX_BG_ACT5
+		_:
+			return TEX_ARENA_BG
 
-	# 2. Bespoke Boss-Specific Cathedral Stage Set-Pieces (makes every Boss arena unmistakable!)
+
+func _draw() -> void:
+	var bg_tex := _get_active_bg_texture()
+	# 1. Bespoke Painterly Biome Backdrop — seamlessly tiled across Scrolling Campaign Corridor (-2560..1280)
+	if campaign_act > 0:
+		# Tile 0: [-2560..-1280], Tile 1: [-1280..0] (mirrored via transform for invisible seam), Tile 2: [0..1280] Boss Chamber
+		draw_texture_rect(bg_tex, Rect2(-2560.0, 0.0, ARENA_W, ARENA_H), false)
+		draw_set_transform(Vector2(0.0, 0.0), 0.0, Vector2(-1.0, 1.0))
+		draw_texture_rect(bg_tex, Rect2(0.0, 0.0, ARENA_W, ARENA_H), false)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		draw_texture_rect(bg_tex, Rect2(0.0, 0.0, ARENA_W, ARENA_H), false)
+	else:
+		draw_texture_rect(bg_tex, Rect2(0.0, 0.0, ARENA_W, ARENA_H), false)
+
+	# 2. Subtle Living Animated Atmosphere per Biome (enhances painted backgrounds without vector clutter)
 	_draw_boss_stage_props()
 
-	# 3. Volumetric Gothic Rose-Window God Rays tinted dynamically to active Boss Biome!
+	# 3. Soft Atmospheric Volumetric Glow & Floor Mist across active span
 	var ray_pulse := 0.72 + 0.28 * sin(_env_time * 1.55)
-	var ray_a := (0.048 + 0.028 * _phase_intensity) * ray_pulse
 	var rc := _biome_ray_col
-	var ray_polys := [
-		PackedVector2Array([Vector2(540.0, 220.0), Vector2(635.0, 220.0), Vector2(440.0, FLOOR_Y), Vector2(265.0, FLOOR_Y)]),
-		PackedVector2Array([Vector2(605.0, 215.0), Vector2(675.0, 215.0), Vector2(720.0, FLOOR_Y), Vector2(560.0, FLOOR_Y)]),
-		PackedVector2Array([Vector2(645.0, 220.0), Vector2(740.0, 220.0), Vector2(1015.0, FLOOR_Y), Vector2(840.0, FLOOR_Y)]),
-	]
-	for poly: PackedVector2Array in ray_polys:
-		draw_colored_polygon(poly, Color(rc.r, rc.g, rc.b, ray_a))
+	var span_left := CORRIDOR_LEFT_X if campaign_act > 0 else 32.0
+	var span_w := (ARENA_W - 32.0) - span_left
+	draw_rect(Rect2(span_left, FLOOR_Y - 36.0, span_w, 36.0), Color(rc.r * 0.40, rc.g * 0.40, rc.b * 0.48, 0.11 + 0.04 * _phase_intensity))
 
-	# Breathing stained-glass rose window halo
-	draw_circle(Vector2(640.0, 325.0), 158.0, Color(rc.r, rc.g, rc.b, 0.055 + 0.035 * ray_pulse))
-	draw_circle(Vector2(640.0, 325.0), 84.0, Color(rc.r, rc.g, rc.b, 0.045 * ray_pulse))
+	if _biome_kind == &"void" or _biome_kind == &"default":
+		var ray_a := (0.042 + 0.024 * _phase_intensity) * ray_pulse
+		var ray_polys := [
+			PackedVector2Array([Vector2(540.0, 220.0), Vector2(635.0, 220.0), Vector2(440.0, FLOOR_Y), Vector2(265.0, FLOOR_Y)]),
+			PackedVector2Array([Vector2(645.0, 220.0), Vector2(740.0, 220.0), Vector2(1015.0, FLOOR_Y), Vector2(840.0, FLOOR_Y)]),
+		]
+		for poly: PackedVector2Array in ray_polys:
+			draw_colored_polygon(poly, Color(rc.r, rc.g, rc.b, ray_a))
 
-	# 4. Soft atmospheric floor bounce mist & Boss biome reflection strip
-	draw_rect(Rect2(32.0, FLOOR_Y - 40.0, ARENA_W - 64.0, 40.0), Color(rc.r * 0.45, rc.g * 0.45, rc.b * 0.52, 0.13 + 0.05 * _phase_intensity))
+	# 4. Campaign Corridor Landmarks: Carved Floating Platforms, Healing Crystal Shrine & Boss Fog Gate!
+	if campaign_act > 0:
+		for pv: Dictionary in _corridor_plat_visuals:
+			var pc: Vector2 = pv["center"]
+			var pw: float = float(pv["width"])
+			var is_p2: bool = bool(pv["p2"])
+			_draw_platform_visual(pc, Vector2(pw, 76.0), TEX_PLAT_P2 if is_p2 else TEX_PLAT_MID, Color(0.84, 0.44, 1.0) if is_p2 else _biome_floor_col)
 
-	# 5. Drifting luminous mana motes & embers tinted by Boss Biome
+		# Sanctum Healing Crystal Fountain Shrine (x = SHRINE_X)
+		var sh_glow := 0.65 + 0.35 * sin(_env_time * 3.2)
+		var sh_col := Color(0.32, 0.96, 0.72) if not _shrine_used else Color(0.38, 0.56, 0.68)
+		for gi in range(3):
+			draw_circle(Vector2(SHRINE_X, FLOOR_Y - 92.0), (84.0 - float(gi) * 20.0) * sh_glow, Color(sh_col.r, sh_col.g, sh_col.b, 0.045 * float(gi + 1) if not _shrine_used else 0.015))
+		draw_texture_rect(TEX_HEALING_SHRINE, Rect2(SHRINE_X - 58.0, FLOOR_Y - 156.0, 116.0, 158.0), false, Color.WHITE if not _shrine_used else Color(0.65, 0.72, 0.80, 0.85))
+		var font := ThemeDB.fallback_font
+		if font != null:
+			var sh_lbl := "★ 圣殿回血泉（靠近恢复全满）" if not _shrine_used else "圣殿泉水已祝福 ✓"
+			draw_string(font, Vector2(SHRINE_X - 110.0, FLOOR_Y - 166.0), sh_lbl, HORIZONTAL_ALIGNMENT_CENTER, 220.0, 11.5, sh_col)
+
+		# Towering Gothic Boss Fog Gate Archway (x = FOG_GATE_X)
+		var gate_pulse := 0.6 + 0.4 * sin(_env_time * 4.2)
+		for gi in range(3):
+			draw_circle(Vector2(FOG_GATE_X, FLOOR_Y - 125.0), 118.0 - float(gi) * 26.0, Color(rc.r, rc.g, rc.b, 0.04 * gate_pulse * float(gi + 1)))
+		draw_texture_rect(TEX_BOSS_GATE, Rect2(FOG_GATE_X - 96.0, FLOOR_Y - 266.0, 192.0, 268.0), false)
+		if font != null and not campaign_boss_locked:
+			draw_string(font, Vector2(FOG_GATE_X - 110.0, FLOOR_Y - 278.0), "◆ Boss 雾门 · 穿越开战 →", HORIZONTAL_ALIGNMENT_CENTER, 220.0, 12.5, Color(1.0, 0.90, 0.42))
+
+		# Subtle forward guidance chevrons along corridor floor
+		if not campaign_boss_locked:
+			for gx: float in [-1860.0, -1240.0, -640.0]:
+				var ga := 0.35 + 0.35 * sin(_env_time * 4.0 + gx * 0.01)
+				draw_polyline(PackedVector2Array([Vector2(gx - 8.0, FLOOR_Y - 42.0), Vector2(gx + 6.0, FLOOR_Y - 32.0), Vector2(gx - 8.0, FLOOR_Y - 22.0)]), Color(1.0, 0.88, 0.38, ga), 2.5)
+				draw_polyline(PackedVector2Array([Vector2(gx + 4.0, FLOOR_Y - 42.0), Vector2(gx + 18.0, FLOOR_Y - 32.0), Vector2(gx + 4.0, FLOOR_Y - 22.0)]), Color(1.0, 0.88, 0.38, ga * 0.7), 2.2)
+
+	# 5. Drifting luminous mana motes & embers tinted by Boss Biome (wraps across camera view)
 	for mote: Dictionary in _ambient_motes:
 		var mp: Vector2 = mote["pos"]
+		var draw_x := mp.x + (_camera_world_x - ARENA_W * 0.5)
 		var mr: float = mote["r"]
 		var mc: Color = Color(1.0, 0.86, 0.44) if bool(mote.get("gold", false)) else _biome_ray_col.lightened(0.2)
 		var tw := 0.45 + 0.55 * sin(_env_time * 3.0 + float(mote["phase"]))
-		draw_circle(mp, mr * 2.5, Color(mc.r, mc.g, mc.b, 0.16 * tw))
-		draw_circle(mp, mr, Color(mc.r, mc.g, mc.b, 0.72 * tw))
+		draw_circle(Vector2(draw_x, mp.y), mr * 2.4, Color(mc.r, mc.g, mc.b, 0.15 * tw))
+		draw_circle(Vector2(draw_x, mp.y), mr, Color(mc.r, mc.g, mc.b, 0.72 * tw))
 
-	# 6. Subtle obsidian cathedral pillar framing at edges
-	draw_rect(Rect2(0.0, 0.0, 32.0, ARENA_H), Color(0.03, 0.04, 0.08, 0.88))
-	draw_line(Vector2(32.0, 0.0), Vector2(32.0, FLOOR_Y), Color(_biome_floor_col.r, _biome_floor_col.g, _biome_floor_col.b, 0.48), 2.0)
-	draw_rect(Rect2(ARENA_W - 32.0, 0.0, 32.0, ARENA_H), Color(0.03, 0.04, 0.08, 0.88))
-	draw_line(Vector2(ARENA_W - 32.0, 0.0), Vector2(ARENA_W - 32.0, FLOOR_Y), Color(_biome_floor_col.r, _biome_floor_col.g, _biome_floor_col.b, 0.48), 2.0)
+	# 6. Outer Boundary Framing
+	if campaign_act == 0 or campaign_boss_locked:
+		draw_rect(Rect2(0.0, 0.0, 28.0, ARENA_H), Color(0.03, 0.04, 0.08, 0.86))
+		draw_line(Vector2(28.0, 0.0), Vector2(28.0, FLOOR_Y), Color(_biome_floor_col.r, _biome_floor_col.g, _biome_floor_col.b, 0.48), 2.0)
+	else:
+		draw_rect(Rect2(CORRIDOR_LEFT_X - 28.0, 0.0, 28.0, ARENA_H), Color(0.03, 0.04, 0.08, 0.88))
+	draw_rect(Rect2(ARENA_W - 28.0, 0.0, 28.0, ARENA_H), Color(0.03, 0.04, 0.08, 0.86))
+	draw_line(Vector2(ARENA_W - 28.0, 0.0), Vector2(ARENA_W - 28.0, FLOOR_Y), Color(_biome_floor_col.r, _biome_floor_col.g, _biome_floor_col.b, 0.48), 2.0)
 
-	# 7. Crisp luminous combat deck line + subtle pulsing stone runes
-	draw_line(Vector2(32.0, FLOOR_Y), Vector2(ARENA_W - 32.0, FLOOR_Y), Color(_biome_floor_col.r, _biome_floor_col.g, _biome_floor_col.b, 0.65), 2.2)
-	var rune_a := 0.22 + 0.16 * sin(_env_time * 2.6)
-	for rx in range(110, 1200, 140):
-		var fx := float(rx)
-		draw_line(Vector2(fx - 14.0, FLOOR_Y + 6.0), Vector2(fx + 14.0, FLOOR_Y + 6.0), Color(_biome_floor_col.r, _biome_floor_col.g, _biome_floor_col.b, rune_a), 2.0)
+	# 7. Crisp luminous combat deck accent line
+	draw_line(Vector2(span_left, FLOOR_Y), Vector2(ARENA_W - 28.0, FLOOR_Y), Color(_biome_floor_col.r, _biome_floor_col.g, _biome_floor_col.b, 0.58), 2.0)
 
-	# 8. Sculpted hovering mid one-way platform
-	_draw_platform_visual(Vector2(640.0, 505.0), Vector2(240.0, 68.0), TEX_PLAT_MID, _biome_floor_col)
+	# 8. Sculpted hovering mid one-way platform inside Boss Chamber
+	_draw_platform_visual(Vector2(640.0, 505.0), Vector2(248.0, 76.0), TEX_PLAT_MID, _biome_floor_col)
 
-	# 9. Phase 2 glowing floating platforms
+	# 9. Phase 2 glowing floating platforms inside Boss Chamber
 	if _p2_platforms_active:
-		_draw_platform_visual(Vector2(310.0, 448.0), Vector2(230.0, 68.0), TEX_PLAT_P2, Color(0.84, 0.44, 1.0))
-		_draw_platform_visual(Vector2(970.0, 448.0), Vector2(230.0, 68.0), TEX_PLAT_P2, Color(0.84, 0.44, 1.0))
+		_draw_platform_visual(Vector2(310.0, 448.0), Vector2(236.0, 76.0), TEX_PLAT_P2, Color(0.84, 0.44, 1.0))
+		_draw_platform_visual(Vector2(970.0, 448.0), Vector2(236.0, 76.0), TEX_PLAT_P2, Color(0.84, 0.44, 1.0))
 
 
 func _draw_boss_stage_props() -> void:
 	var pulse := 0.5 + 0.5 * sin(_env_time * 2.4)
 	match _biome_kind:
 		&"void":
-			# Tall vertical eldritch Void Tears with jagged obsidian cores & orbiting violet runes
+			# Subtle eldritch Void Tears flanking the Act I stained-glass nave
 			for rx: float in [235.0, 1045.0]:
 				var c := Vector2(rx, 248.0 + sin(_env_time * 1.6 + rx) * 7.0)
 				for ring_i in range(3):
-					var rr := 66.0 - float(ring_i) * 16.0
-					draw_circle(c, rr, Color(0.54, 0.14, 0.92, (0.045 + 0.025 * pulse) * float(ring_i + 1)))
+					var rr := 58.0 - float(ring_i) * 14.0
+					draw_circle(c, rr, Color(0.54, 0.14, 0.92, (0.04 + 0.02 * pulse) * float(ring_i + 1)))
 				draw_set_transform(c, 0.0, Vector2(0.46, 1.0))
-				draw_circle(Vector2.ZERO, 52.0, Color(0.03, 0.01, 0.08, 0.82))
-				draw_arc(Vector2.ZERO, 54.0, _env_time * 0.9, _env_time * 0.9 + PI * 1.6, 28, Color(0.84, 0.42, 1.0, 0.62), 3.0)
-				draw_arc(Vector2.ZERO, 38.0, -_env_time * 1.4, -_env_time * 1.4 + PI * 1.35, 22, Color(1.0, 0.38, 0.78, 0.65), 2.2)
+				draw_circle(Vector2.ZERO, 44.0, Color(0.03, 0.01, 0.08, 0.78))
+				draw_arc(Vector2.ZERO, 46.0, _env_time * 0.9, _env_time * 0.9 + PI * 1.6, 28, Color(0.84, 0.42, 1.0, 0.58), 2.6)
 				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 				var crack := PackedVector2Array([
-					c + Vector2(0.0, -48.0), c + Vector2(-4.0, -18.0),
-					c + Vector2(5.0, 6.0), c + Vector2(-3.0, 28.0), c + Vector2(0.0, 48.0),
+					c + Vector2(0.0, -40.0), c + Vector2(-4.0, -14.0),
+					c + Vector2(4.0, 6.0), c + Vector2(-3.0, 24.0), c + Vector2(0.0, 40.0),
 				])
-				draw_polyline(crack, Color(0.95, 0.80, 1.0, 0.85), 2.8, true)
-				for k in range(3):
-					var ang: float = _env_time * 1.25 + float(k) * (TAU / 3.0) + rx * 0.01
-					var shard := c + Vector2(cos(ang) * 34.0, sin(ang) * 58.0)
-					draw_colored_polygon(PackedVector2Array([shard + Vector2(0.0, -5.0), shard + Vector2(3.5, 0.0), shard + Vector2(0.0, 5.0), shard + Vector2(-3.5, 0.0)]), Color(0.90, 0.56, 1.0, 0.78))
-		&"vaelk":
-			# Twin crimson-gold cathedral banners flanking the rose window
-			for bx: float in [365.0, 915.0]:
-				var sway := sin(_env_time * 1.9 + bx * 0.01) * 4.0
-				var banner := PackedVector2Array([
-					Vector2(bx - 24.0, 130.0), Vector2(bx + 24.0, 130.0),
-					Vector2(bx + 22.0 + sway, 340.0), Vector2(bx + sway, 376.0),
-					Vector2(bx - 22.0 + sway, 340.0),
-				])
-				draw_colored_polygon(banner, Color(0.46, 0.08, 0.14, 0.62))
-				draw_polyline(PackedVector2Array([banner[0], banner[1], banner[2], banner[3], banner[4], banner[0]]), Color(0.98, 0.80, 0.34, 0.65), 2.0, true)
-				draw_line(Vector2(bx, 165.0), Vector2(bx + sway * 0.7, 305.0), Color(1.0, 0.86, 0.38, 0.55), 3.0)
-				draw_line(Vector2(bx - 14.0, 215.0), Vector2(bx + 14.0, 215.0), Color(1.0, 0.86, 0.38, 0.55), 3.0)
+				draw_polyline(crack, Color(0.95, 0.80, 1.0, 0.78), 2.4, true)
 		&"ragg":
-			# Incandescent molten floor fissures + twin floor-anchored gothic iron fire braziers
-			var lava_a := 0.44 + 0.28 * pulse + 0.2 * _phase_intensity
-			for fx: float in [220.0, 490.0, 790.0, 1060.0]:
-				var pts := PackedVector2Array([
-					Vector2(fx - 46.0, FLOOR_Y + 4.0), Vector2(fx - 14.0, FLOOR_Y + 14.0),
-					Vector2(fx + 16.0, FLOOR_Y + 7.0), Vector2(fx + 48.0, FLOOR_Y + 18.0),
-				])
-				draw_polyline(pts, Color(1.0, 0.32, 0.08, lava_a * 0.45), 9.0, true)
-				draw_polyline(pts, Color(1.0, 0.58, 0.14, lava_a * 0.88), 4.0, true)
-				draw_polyline(pts, Color(1.0, 0.94, 0.64, lava_a * 0.85), 1.5, true)
-			for bx: float in [148.0, 1132.0]:
-				var bowl := Vector2(bx, FLOOR_Y - 78.0)
-				var flick: float = sin(_env_time * 10.5 + bx * 0.07) * 4.0
-				# Soft multi-ring fire glow (zero hard edge)
-				for gi in range(4):
-					var gr := 78.0 - float(gi) * 16.0 + pulse * 4.0
-					draw_circle(bowl + Vector2(0.0, -24.0), gr, Color(1.0, 0.38, 0.10, 0.032 * float(gi + 1)))
-				# Animated flame tongues
-				var flame_outer := PackedVector2Array([
-					bowl + Vector2(-18.0, -6.0), bowl + Vector2(-10.0, -34.0 + flick),
-					bowl + Vector2(0.0, -52.0 - flick), bowl + Vector2(11.0, -32.0 + flick * 0.6),
-					bowl + Vector2(18.0, -6.0),
-				])
-				var flame_core := PackedVector2Array([
-					bowl + Vector2(-9.0, -6.0), bowl + Vector2(-3.0, -24.0 - flick * 0.5),
-					bowl + Vector2(2.0, -32.0 + flick * 0.4), bowl + Vector2(9.0, -6.0),
-				])
-				draw_colored_polygon(flame_outer, Color(1.0, 0.48, 0.12, 0.78))
-				draw_colored_polygon(flame_core, Color(1.0, 0.94, 0.58, 0.90))
-				# Sculpted obsidian-iron pedestal anchored firmly onto FLOOR_Y
-				draw_rect(Rect2(bx - 16.0, FLOOR_Y - 12.0, 32.0, 12.0), Color(0.11, 0.10, 0.14, 0.96))
-				draw_rect(Rect2(bx - 7.0, FLOOR_Y - 68.0, 14.0, 56.0), Color(0.13, 0.11, 0.16, 0.96))
-				draw_line(Vector2(bx - 5.0, FLOOR_Y - 66.0), Vector2(bx - 5.0, FLOOR_Y - 12.0), Color(1.0, 0.54, 0.22, 0.32), 1.5)
-				var basin := PackedVector2Array([
-					bowl + Vector2(-26.0, -8.0), bowl + Vector2(26.0, -8.0),
-					bowl + Vector2(16.0, 12.0), bowl + Vector2(-16.0, 12.0),
-				])
-				draw_colored_polygon(basin, Color(0.14, 0.12, 0.16, 0.96))
-				draw_polyline(PackedVector2Array([basin[0], basin[1], basin[2], basin[3], basin[0]]), Color(1.0, 0.62, 0.24, 0.55), 1.6, true)
-		&"twins":
-			# Solar-Lunar Eclipse Astrolabe framing the stained-glass rose window
-			var center := Vector2(640.0, 325.0)
-			draw_arc(center, 184.0, PI * 0.5, PI * 1.5, 36, Color(1.0, 0.82, 0.28, 0.32 + 0.12 * pulse), 3.0)
-			draw_arc(center, 184.0, -PI * 0.5, PI * 0.5, 36, Color(0.32, 0.88, 1.0, 0.32 + 0.12 * pulse), 3.0)
-			for k in range(6):
-				var ang := PI * 0.65 + float(k) * (PI * 0.7 / 5.0)
-				draw_line(center + Vector2.from_angle(ang) * 188.0, center + Vector2.from_angle(ang) * 214.0, Color(1.0, 0.84, 0.32, 0.30), 2.2)
+			# Subtle incandescent glow pulsing beneath the foundry floor grates
+			var lava_a := 0.22 + 0.16 * pulse + 0.14 * _phase_intensity
+			draw_rect(Rect2(200.0, FLOOR_Y + 4.0, 880.0, 16.0), Color(1.0, 0.42, 0.10, lava_a * 0.35))
 		&"archon":
-			# Rotating Celestial Singularity Orrery (3 concentric golden-cyan astrolabe rings!)
-			var center := Vector2(640.0, 325.0)
+			# Subtle rotating celestial resonance halo behind the dimensional rift
+			var center := Vector2(640.0, 315.0)
 			var spd := 1.0 + _phase_intensity * 1.4
-			draw_arc(center, 196.0, _env_time * 0.45 * spd, _env_time * 0.45 * spd + PI * 1.65, 48, Color(0.32, 0.92, 1.0, 0.28 + 0.12 * pulse), 2.5)
-			draw_arc(center, 168.0, -_env_time * 0.7 * spd, -_env_time * 0.7 * spd + PI * 1.4, 42, Color(1.0, 0.86, 0.36, 0.32), 2.0)
-			draw_arc(center, 224.0, _env_time * 0.28 * spd + 1.0, _env_time * 0.28 * spd + PI * 1.25, 48, Color(0.76, 0.42, 1.0, 0.22 + 0.12 * _phase_intensity), 2.0)
-			for k in range(4):
-				var a := _env_time * 0.45 * spd + float(k) * (PI * 0.5)
-				var orb := center + Vector2.from_angle(a) * 196.0
-				draw_circle(orb, 6.0, Color(0.45, 0.96, 1.0, 0.65))
-				draw_circle(orb, 2.5, Color.WHITE)
+			draw_arc(center, 186.0, _env_time * 0.45 * spd, _env_time * 0.45 * spd + PI * 1.5, 44, Color(0.32, 0.92, 1.0, 0.22 + 0.10 * pulse), 2.0)
+			draw_arc(center, 158.0, -_env_time * 0.7 * spd, -_env_time * 0.7 * spd + PI * 1.3, 38, Color(1.0, 0.86, 0.36, 0.24), 1.8)
 
 
 func _draw_platform_visual(center: Vector2, draw_size: Vector2, tex: Texture2D, glow_col: Color) -> void:
 	var hover := sin(_env_time * 2.6 + center.x * 0.01) * 2.0
-	var rect := Rect2(Vector2(center.x - draw_size.x * 0.5, center.y - 17.0 + hover), draw_size)
-	draw_circle(Vector2(center.x, center.y + 18.0 + hover), 48.0, Color(glow_col.r, glow_col.g, glow_col.b, 0.16))
+	var rect := Rect2(Vector2(center.x - draw_size.x * 0.5, center.y - 11.0 + hover), draw_size)
+	draw_circle(Vector2(center.x, center.y + 22.0 + hover), 44.0, Color(glow_col.r, glow_col.g, glow_col.b, 0.13))
 	draw_texture_rect(tex, rect, false)

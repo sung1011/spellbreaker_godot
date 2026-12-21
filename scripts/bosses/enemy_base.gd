@@ -17,6 +17,7 @@ const COMBAT_FX_SHADER := preload("res://assets/shaders/sprite_combat_fx.gdshade
 @export var sprite_offset: Vector2 = Vector2(0.0, -6.0)
 @export var sprite_faces_left: bool = true
 @export var is_floating: bool = false
+@export var aggro_range: float = 0.0 # 0 = always active (Bosses/Arena), >0 = scrolling stage aggro radius
 
 var health: HealthComponent
 var stagger: StaggerComponent
@@ -100,7 +101,8 @@ func _ready() -> void:
 	_setup_visual_sprite()
 
 	world_cast_bar = WorldCastBar.new()
-	world_cast_bar.position = Vector2(0.0, -body_size.y * 0.5 - 38.0)
+	var bar_top := _get_visual_top_y()
+	world_cast_bar.position = Vector2(0.0, bar_top - (26.0 if is_main_boss else 34.0))
 	world_cast_bar.z_index = 25
 	add_child(world_cast_bar)
 	world_cast_bar.bind(cast_bar)
@@ -111,12 +113,33 @@ func _ready() -> void:
 	_on_enemy_ready()
 
 
+func _get_visual_top_y() -> float:
+	if _sprite != null and _sprite.texture != null:
+		var drawn_h := float(_sprite.texture.get_height()) * sprite_scale.y
+		return minf(-body_size.y * 0.5, sprite_offset.y - drawn_h * 0.46)
+	return -body_size.y * 0.5
+
+
 func _setup_visual_sprite() -> void:
 	if sprite_path.is_empty():
 		return
 	var tex := load(sprite_path) as Texture2D
 	if tex == null:
 		return
+	# Normalize high-res v2.0 painterly sprites (168..288px) into heroic commercial world proportions
+	var tex_h := maxf(1.0, float(tex.get_height()))
+	var target_h := 168.0 if is_main_boss else clampf(body_size.y * 1.85, 76.0, 148.0)
+	if sprite_path.contains("archon_singularity"):
+		target_h = 192.0
+	elif sprite_path.contains("twin_luna"):
+		target_h = 154.0
+	var norm_s := target_h / tex_h
+	sprite_scale = Vector2(norm_s, norm_s)
+	if is_floating:
+		sprite_offset = Vector2(0.0, -target_h * 0.16)
+	else:
+		sprite_offset = Vector2(0.0, body_size.y * 0.5 - target_h * 0.47)
+
 	_sprite = Sprite2D.new()
 	_sprite.name = "VisualSprite"
 	_sprite.texture = tex
@@ -146,12 +169,15 @@ func _on_enemy_ready() -> void:
 
 
 func _get_player() -> Node2D:
+	if _player_ref == null or not is_instance_valid(_player_ref):
+		var players := get_tree().get_nodes_in_group("player")
+		if players.size() > 0:
+			_player_ref = players[0] as Node2D
 	if _player_ref != null and is_instance_valid(_player_ref):
+		if aggro_range > 0.0 and global_position.distance_to(_player_ref.global_position) > aggro_range:
+			return null
 		return _player_ref
-	var players := get_tree().get_nodes_in_group("player")
-	if players.size() > 0:
-		_player_ref = players[0] as Node2D
-	return _player_ref
+	return null
 
 
 func is_incapacitated() -> bool:
@@ -400,10 +426,11 @@ func _draw_status_overlays() -> void:
 			var p2 := Vector2.from_angle(a + PI * 0.5) * (r * 0.86)
 			draw_line(p1, p2, Color(ccol.r, ccol.g, ccol.b, 0.32), 1.2)
 
-	# Overhead mini HP & Stagger bar for non-main-boss enemies
+	# Overhead mini HP & Stagger bar for non-main-boss enemies (anchored cleanly above sprite crown)
+	var crown_y := _get_visual_top_y()
 	if not is_main_boss:
 		var w := maxf(58.0, body_size.x + 16.0)
-		var top_y := -body_size.y * 0.5 - 20.0
+		var top_y := crown_y - 16.0
 		draw_rect(Rect2(-w * 0.5 - 1.5, top_y - 1.5, w + 3.0, 9.0), Color(0.04, 0.06, 0.11, 0.92))
 		draw_rect(Rect2(-w * 0.5, top_y, w * health.get_ratio(), 6.0), Color(0.95, 0.28, 0.38))
 		draw_rect(Rect2(-w * 0.5, top_y, w * health.get_ratio(), 2.0), Color(1.0, 0.65, 0.72, 0.6))
@@ -414,7 +441,7 @@ func _draw_status_overlays() -> void:
 
 	# Spinning stun / stagger stars
 	if status.is_stunned() or stagger.is_staggered:
-		var orbit_center := Vector2(0.0, -body_size.y * 0.5 - 14.0)
+		var orbit_center := Vector2(0.0, crown_y - 12.0)
 		for i in 3:
 			var a := _star_angle + i * (TAU / 3.0)
 			var p := orbit_center + Vector2(cos(a) * 24.0, sin(a) * 7.0)

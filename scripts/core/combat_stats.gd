@@ -13,6 +13,8 @@ const RELIC_PATHS: Array[String] = [
 var difficulty_tier: int = DifficultyConfig.Tier.NORMAL
 var talent_spec: int = TalentBuild.Spec.BREAKER
 var pending_encounter_mode: int = -1
+var pending_campaign_act: int = 0 # 0 = direct arena/boss rush, 1..5 = full scrolling campaign act
+var pending_menu_view: StringName = &"title" # &"title", &"map", &"boss_rush"
 
 var relic_catalog: Array[RelicData] = []
 var equipped_relics: Array[StringName] = [&"siphon_glyph", &"chrono_loop"]
