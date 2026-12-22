@@ -120,6 +120,10 @@ func _get_visual_top_y() -> float:
 	return -body_size.y * 0.5
 
 
+const TEX_CAST_CIRCLE_3D := preload("res://assets/vfx/vfx_cast_circle_strip.png")
+var _cast_light: PointLight2D = null
+
+
 func _setup_visual_sprite() -> void:
 	if sprite_path.is_empty():
 		return
@@ -142,7 +146,7 @@ func _setup_visual_sprite() -> void:
 
 	_sprite = Sprite2D.new()
 	_sprite.name = "VisualSprite"
-	_sprite.texture = tex
+	_sprite.texture = NormalMapUtil.wrap_from_sprite_path(tex, sprite_path, 0.54)
 	_sprite.position = sprite_offset
 	_sprite.scale = sprite_scale
 	_sprite.z_index = 2
@@ -150,6 +154,17 @@ func _setup_visual_sprite() -> void:
 	_sprite_mat.shader = COMBAT_FX_SHADER
 	_sprite.material = _sprite_mat
 	add_child(_sprite)
+
+	# Real-time 2D dynamic light illuminating 3D Normal-Mapped Boss armor & nearby Hero!
+	_cast_light = PointLight2D.new()
+	_cast_light.name = "UnitDynamicLight"
+	_cast_light.texture = NormalMapUtil.get_radial_light_texture()
+	_cast_light.texture_scale = 4.6 if is_main_boss else 2.8
+	_cast_light.energy = 0.55 if is_main_boss else 0.25
+	_cast_light.height = 64.0
+	_cast_light.color = Color(0.55, 0.78, 1.0)
+	_cast_light.position = sprite_offset
+	add_child(_cast_light)
 
 
 func _set_visual_facing(face_dir: int) -> void:
@@ -241,6 +256,24 @@ func _update_sprite_fx() -> void:
 			_sprite_mat.set_shader_parameter("rim_strength", 0.78)
 		else:
 			_sprite_mat.set_shader_parameter("rim_strength", 0.0)
+
+	if _cast_light != null:
+		_cast_light.position = _sprite.position
+		if cast_bar.is_casting and cast_bar.current_spell != null:
+			var sp := cast_bar.current_spell
+			var ccol := sp.get_display_color(SaveManager.is_colorblind_palette())
+			var p := cast_bar.get_progress()
+			_cast_light.color = ccol
+			_cast_light.energy = (0.62 if is_main_boss else 0.48) + 0.22 * p
+			_cast_light.texture_scale = (4.8 if is_main_boss else 3.2) + 0.8 * p
+		elif stagger.is_staggered:
+			_cast_light.color = Color(1.0, 0.86, 0.28)
+			_cast_light.energy = 0.78
+			_cast_light.texture_scale = 4.8
+		else:
+			_cast_light.color = Color(0.55, 0.78, 1.0)
+			_cast_light.energy = 0.34 if is_main_boss else 0.16
+			_cast_light.texture_scale = 3.8 if is_main_boss else 2.4
 
 
 func _on_hit_received(attack: CombatAttack) -> void:
@@ -411,20 +444,20 @@ func _draw_status_overlays() -> void:
 	draw_circle(Vector2.ZERO, shadow_rx, Color(0.02, 0.03, 0.07, 0.52))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-	# Rotating Arcane Magic Circle when casting (high raid-boss spectacle & readability!)
+	# Blender 3D Beveled Metallic Magic Circle Flipbook when casting (high raid-boss spectacle & readability!)
 	if cast_bar.is_casting and cast_bar.current_spell != null:
 		var sp := cast_bar.current_spell
 		var ccol := sp.get_display_color(SaveManager.is_colorblind_palette())
 		var p := cast_bar.get_progress()
-		var r := maxf(body_size.x, body_size.y) * (0.68 + 0.14 * p)
-		draw_circle(Vector2.ZERO, r, Color(ccol.r, ccol.g, ccol.b, 0.08))
-		draw_arc(Vector2.ZERO, r, 0.0, TAU, 40, Color(ccol.r, ccol.g, ccol.b, 0.55), 2.0)
-		draw_arc(Vector2.ZERO, r * 0.84, _anim_time * 1.8, _anim_time * 1.8 + PI * 1.4, 24, Color(ccol.r, ccol.g, ccol.b, 0.45), 1.5)
-		for k in range(4):
-			var a := _anim_time * 1.6 + k * (PI * 0.5)
-			var p1 := Vector2.from_angle(a) * (r * 0.86)
-			var p2 := Vector2.from_angle(a + PI * 0.5) * (r * 0.86)
-			draw_line(p1, p2, Color(ccol.r, ccol.g, ccol.b, 0.32), 1.2)
+		var diam := maxf(body_size.x, body_size.y) * (1.72 + 0.28 * p)
+		var circle_center := sprite_offset + Vector2(0.0, 4.0)
+		draw_circle(circle_center, diam * 0.46, Color(ccol.r, ccol.g, ccol.b, 0.10))
+		var frame_idx := int(_anim_time * 14.0) % 12
+		var fw := float(TEX_CAST_CIRCLE_3D.get_width()) / 12.0
+		var fh := float(TEX_CAST_CIRCLE_3D.get_height())
+		var src_rect := Rect2(float(frame_idx) * fw, 0.0, fw, fh)
+		var dst_rect := Rect2(circle_center - Vector2(diam * 0.5, diam * 0.5), Vector2(diam, diam))
+		draw_texture_rect_region(TEX_CAST_CIRCLE_3D, dst_rect, src_rect, Color(ccol.r, ccol.g, ccol.b, 0.92))
 
 	# Overhead mini HP & Stagger bar for non-main-boss enemies (anchored cleanly above sprite crown)
 	var crown_y := _get_visual_top_y()

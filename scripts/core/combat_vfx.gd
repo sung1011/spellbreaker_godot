@@ -1,12 +1,21 @@
 extends Node
-## Dual-Layer High-Craft Procedural Combat VFX Engine (Project Spellbreaker v1.1)
+## Dual-Layer High-Craft Procedural + Blender 3D Flipbook Combat VFX Engine (Project Spellbreaker v2.1)
 ## - Layer A (_base_canvas, normal blend, z=38): Dust puffs, debris shards, ground scorch & fissures.
-## - Layer B (_glow_canvas, BLEND_MODE_ADD, z=42): Luminous velocity streaks, sweeping crescent slashes,
-##   shockwave double-rings, rune shatter crystals, plasma flares, lightning arcs & rising energy pillars.
+## - Layer B (_glow_canvas, BLEND_MODE_ADD, z=42): Blender 3D volumetric/metallic Flipbooks (Arcane Burst,
+##   Crescent Slash Blade, Gravitational Singularity Vortex), velocity streaks, lightning arcs & energy pillars.
+## - Dynamic transient PointLight2D (_burst_light): Illuminates Normal-Mapped sprites on Interrupt Clashes & Bursts!
+
+const TEX_VFX_BURST := preload("res://assets/vfx/vfx_arcane_burst_strip.png")
+const TEX_VFX_SLASH := preload("res://assets/vfx/vfx_slash_arc_strip.png")
+const TEX_VFX_SINGULARITY := preload("res://assets/vfx/vfx_singularity_vortex_strip.png")
 
 var _base_canvas: Node2D = null
 var _glow_canvas: Node2D = null
 var _canvas: Node2D = null # Backwards-compatible alias for _glow_canvas
+var _burst_light: PointLight2D = null
+var _burst_light_timer: float = 0.0
+var _burst_light_duration: float = 0.25
+var _burst_light_peak: float = 1.6
 
 var _particles: Array[Dictionary] = []
 var _dust: Array[Dictionary] = []
@@ -15,6 +24,7 @@ var _slashes: Array[Dictionary] = []
 var _bolts: Array[Dictionary] = []
 var _flares: Array[Dictionary] = []
 var _pillars: Array[Dictionary] = []
+var _flipbooks: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -27,6 +37,8 @@ func attach_to_world(parent: Node) -> void:
 		_base_canvas.queue_free()
 	if _glow_canvas != null and is_instance_valid(_glow_canvas):
 		_glow_canvas.queue_free()
+	if _burst_light != null and is_instance_valid(_burst_light):
+		_burst_light.queue_free()
 	_particles.clear()
 	_dust.clear()
 	_rings.clear()
@@ -34,6 +46,8 @@ func attach_to_world(parent: Node) -> void:
 	_bolts.clear()
 	_flares.clear()
 	_pillars.clear()
+	_flipbooks.clear()
+	_burst_light_timer = 0.0
 
 	_base_canvas = Node2D.new()
 	_base_canvas.name = "CombatVfxBaseLayer"
@@ -51,6 +65,14 @@ func attach_to_world(parent: Node) -> void:
 	parent.add_child(_glow_canvas)
 	_canvas = _glow_canvas
 
+	_burst_light = PointLight2D.new()
+	_burst_light.name = "CombatVfxBurstLight"
+	_burst_light.texture = NormalMapUtil.get_radial_light_texture()
+	_burst_light.texture_scale = 5.5
+	_burst_light.energy = 0.0
+	_burst_light.height = 72.0
+	parent.add_child(_burst_light)
+
 
 func clear_all() -> void:
 	_particles.clear()
@@ -60,6 +82,10 @@ func clear_all() -> void:
 	_bolts.clear()
 	_flares.clear()
 	_pillars.clear()
+	_flipbooks.clear()
+	_burst_light_timer = 0.0
+	if _burst_light != null and is_instance_valid(_burst_light):
+		_burst_light.energy = 0.0
 	_request_redraw()
 
 
@@ -67,6 +93,11 @@ func _process(delta: float) -> void:
 	if _glow_canvas == null or not is_instance_valid(_glow_canvas):
 		return
 	var active := false
+
+	if _burst_light != null and is_instance_valid(_burst_light) and _burst_light_timer > 0.0:
+		_burst_light_timer = maxf(0.0, _burst_light_timer - delta)
+		var f := _burst_light_timer / maxf(0.05, _burst_light_duration)
+		_burst_light.energy = _burst_light_peak * f * f
 
 	for i in range(_particles.size() - 1, -1, -1):
 		var p: Dictionary = _particles[i]
@@ -94,7 +125,7 @@ func _process(delta: float) -> void:
 		d["pos"] = (d["pos"] as Vector2) + vel * delta
 		active = true
 
-	for arr in [_rings, _slashes, _bolts, _flares, _pillars]:
+	for arr in [_rings, _slashes, _bolts, _flares, _pillars, _flipbooks]:
 		for i in range(arr.size() - 1, -1, -1):
 			var item: Dictionary = arr[i]
 			item["age"] = float(item["age"]) + delta
@@ -110,7 +141,7 @@ func _process(delta: float) -> void:
 
 
 func _has_any() -> bool:
-	return not (_particles.is_empty() and _dust.is_empty() and _rings.is_empty() and _slashes.is_empty() and _bolts.is_empty() and _flares.is_empty() and _pillars.is_empty())
+	return not (_particles.is_empty() and _dust.is_empty() and _rings.is_empty() and _slashes.is_empty() and _bolts.is_empty() and _flares.is_empty() and _pillars.is_empty() and _flipbooks.is_empty())
 
 
 func _request_redraw() -> void:
@@ -118,6 +149,41 @@ func _request_redraw() -> void:
 		_base_canvas.queue_redraw()
 	if _glow_canvas != null and is_instance_valid(_glow_canvas):
 		_glow_canvas.queue_redraw()
+
+
+func pulse_light(world_pos: Vector2, color: Color, peak_energy: float = 1.65, duration: float = 0.28, scale: float = 5.6) -> void:
+	if _burst_light == null or not is_instance_valid(_burst_light):
+		return
+	_burst_light.global_position = world_pos
+	_burst_light.color = color
+	_burst_light.texture_scale = scale
+	_burst_light_peak = peak_energy
+	_burst_light_duration = maxf(0.06, duration)
+	_burst_light_timer = _burst_light_duration
+	_burst_light.energy = peak_energy
+
+
+func spawn_flipbook(kind: StringName, world_pos: Vector2, size: Vector2, color: Color = Color.WHITE, life: float = 0.38, rot: float = 0.0, flip_x: bool = false) -> void:
+	var tex: Texture2D = TEX_VFX_BURST
+	var frames := 12
+	if kind == &"slash":
+		tex = TEX_VFX_SLASH
+		frames = 8
+	elif kind == &"singularity":
+		tex = TEX_VFX_SINGULARITY
+		frames = 12
+	_flipbooks.append({
+		"tex": tex,
+		"frames": frames,
+		"pos": world_pos,
+		"size": size,
+		"color": color,
+		"age": 0.0,
+		"life": maxf(0.08, life),
+		"rot": rot,
+		"flip_x": flip_x,
+	})
+	_request_redraw()
 
 
 func spawn_burst(world_pos: Vector2, color: Color, count: int = 14, speed_min: float = 120.0, speed_max: float = 360.0, size: float = 5.5, life: float = 0.42, gravity: float = 320.0) -> void:
@@ -207,6 +273,9 @@ func spawn_slash_arc(world_pos: Vector2, facing_dir: int, color_outer: Color = C
 		"age": 0.0,
 		"life": maxf(0.06, life),
 	})
+	var s_sz := Vector2(radius * 2.55, radius * 2.05)
+	spawn_flipbook(&"slash", world_pos + Vector2(float(facing_dir) * 18.0, -4.0), s_sz, color_outer.lerp(color_inner, 0.25), maxf(0.18, life * 1.15), 0.0, facing_dir < 0)
+	pulse_light(world_pos + Vector2(float(facing_dir) * 24.0, 0.0), color_outer, 1.15, 0.18, 3.8)
 	spawn_streaks(world_pos + Vector2(float(facing_dir) * 26.0, 0.0), Vector2(float(facing_dir), -0.15), 0.7, color_outer, 10, 180.0, 460.0, 4.2, 0.24)
 	_request_redraw()
 
@@ -223,6 +292,8 @@ func spawn_lightning(from_pos: Vector2, to_pos: Vector2, color: Color = Color(0.
 
 
 func spawn_shockwave(world_pos: Vector2, radius: float, color: Color = Color(0.76, 0.46, 1.0)) -> void:
+	spawn_flipbook(&"burst", world_pos, Vector2(radius * 1.75, radius * 1.75), color, 0.42)
+	pulse_light(world_pos, color, 1.65, 0.34, 6.2)
 	spawn_ring(world_pos, color, 20.0, radius, 0.36, 8.5)
 	spawn_ring(world_pos, Color(1.0, 0.96, 1.0), 12.0, radius * 0.86, 0.28, 3.8)
 	spawn_ring(world_pos, Color(0.32, 0.92, 1.0), 28.0, radius * 1.08, 0.42, 2.5)
@@ -235,6 +306,9 @@ func spawn_shockwave(world_pos: Vector2, radius: float, color: Color = Color(0.7
 
 func spawn_interrupt_shatter(world_pos: Vector2, is_last_second: bool = false) -> void:
 	var col := Color(1.0, 0.94, 0.32) if is_last_second else Color(0.28, 0.94, 1.0)
+	var bsz := 290.0 if is_last_second else 220.0
+	spawn_flipbook(&"burst", world_pos, Vector2(bsz, bsz), col, 0.44 if is_last_second else 0.36)
+	pulse_light(world_pos, col, 2.1 if is_last_second else 1.55, 0.36, 6.8 if is_last_second else 5.2)
 	spawn_ring(world_pos, col, 16.0, 175.0 if is_last_second else 130.0, 0.36, 8.0 if is_last_second else 5.5)
 	spawn_ring(world_pos, Color.WHITE, 10.0, 118.0 if is_last_second else 88.0, 0.24, 3.5)
 	_flares.append({
@@ -254,6 +328,8 @@ func spawn_interrupt_shatter(world_pos: Vector2, is_last_second: bool = false) -
 
 
 func spawn_stagger_break(world_pos: Vector2) -> void:
+	spawn_flipbook(&"burst", world_pos, Vector2(310.0, 310.0), Color(1.0, 0.88, 0.30), 0.48)
+	pulse_light(world_pos, Color(1.0, 0.88, 0.30), 2.1, 0.42, 7.2)
 	spawn_ring(world_pos, Color(1.0, 0.88, 0.28), 22.0, 210.0, 0.44, 8.5)
 	spawn_ring(world_pos, Color.WHITE, 14.0, 145.0, 0.30, 4.0)
 	_flares.append({"pos": world_pos, "color": Color(1.0, 0.90, 0.34), "radius": 82.0, "rot": 0.0, "age": 0.0, "life": 0.28, "star": true})
@@ -263,6 +339,9 @@ func spawn_stagger_break(world_pos: Vector2) -> void:
 
 
 func spawn_boss_phase_burst(world_pos: Vector2, color: Color) -> void:
+	spawn_flipbook(&"burst", world_pos, Vector2(360.0, 360.0), color, 0.52)
+	spawn_flipbook(&"singularity", world_pos, Vector2(280.0, 280.0), color, 0.62)
+	pulse_light(world_pos, color, 2.2, 0.48, 8.0)
 	spawn_ring(world_pos, color, 24.0, 260.0, 0.52, 9.0)
 	spawn_ring(world_pos, Color.WHITE, 18.0, 180.0, 0.34, 4.0)
 	_pillars.append({"pos": Vector2(world_pos.x, 638.0), "color": color, "width": 116.0, "height": 640.0, "age": 0.0, "life": 0.48})
@@ -272,6 +351,8 @@ func spawn_boss_phase_burst(world_pos: Vector2, color: Color) -> void:
 
 func spawn_boss_death_nova(world_pos: Vector2, color: Color = Color(0.38, 1.0, 0.78)) -> void:
 	spawn_stagger_break(world_pos)
+	spawn_flipbook(&"singularity", world_pos, Vector2(420.0, 420.0), color, 0.72)
+	pulse_light(world_pos, color, 2.5, 0.65, 9.0)
 	spawn_ring(world_pos, color, 30.0, 340.0, 0.65, 10.0)
 	_pillars.append({"pos": Vector2(world_pos.x, 638.0), "color": color, "width": 148.0, "height": 700.0, "age": 0.0, "life": 0.62})
 	spawn_burst(world_pos, color, 40, 200.0, 620.0, 8.0, 0.68, 160.0)
@@ -319,6 +400,27 @@ func _on_base_draw() -> void:
 func _on_glow_draw() -> void:
 	if _glow_canvas == null:
 		return
+
+	# 0. Blender 3D Volumetric & Metallic Flipbook Sprite Strips (Additive Glow)
+	for fb: Dictionary in _flipbooks:
+		var tex: Texture2D = fb["tex"]
+		if tex == null:
+			continue
+		var t := clampf(float(fb["age"]) / float(fb["life"]), 0.0, 1.0)
+		var n_frames: int = int(fb["frames"])
+		var fi := clampi(int(floorf(t * float(n_frames))), 0, n_frames - 1)
+		var fw := float(tex.get_width()) / float(n_frames)
+		var fh := float(tex.get_height())
+		var src := Rect2(float(fi) * fw, 0.0, fw, fh)
+		var sz: Vector2 = fb["size"]
+		var pos: Vector2 = fb["pos"]
+		var rot := float(fb["rot"])
+		var flip_x := bool(fb["flip_x"])
+		var c: Color = fb["color"]
+		var fade := clampf(1.0 - maxf(0.0, (t - 0.68) / 0.32), 0.0, 1.0)
+		_glow_canvas.draw_set_transform(pos, rot, Vector2(-1.0 if flip_x else 1.0, 1.0))
+		_glow_canvas.draw_texture_rect_region(tex, Rect2(-sz * 0.5, sz), src, Color(c.r, c.g, c.b, c.a * fade))
+		_glow_canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# 1. Rising Energy Pillars (Boss phase shifts, Last-Second Interrupts, Shockwaves)
 	for pil: Dictionary in _pillars:

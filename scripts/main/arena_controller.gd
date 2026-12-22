@@ -19,7 +19,25 @@ const TEX_PLAT_MID := preload("res://assets/env/platform_mid.png")
 const TEX_PLAT_P2 := preload("res://assets/env/platform_p2.png")
 const TEX_HEALING_SHRINE := preload("res://assets/env/healing_shrine.png")
 const TEX_BOSS_GATE := preload("res://assets/env/boss_fog_gate.png")
+const TEX_FG_CATHEDRAL := preload("res://assets/parallax/fg_cathedral_pillars.png")
+const TEX_FG_FOUNDRY := preload("res://assets/parallax/fg_foundry_girders.png")
+const TEX_FG_OBSERVATORY := preload("res://assets/parallax/fg_observatory_gears.png")
+const TEX_FG_SINGULARITY := preload("res://assets/parallax/fg_singularity_monoliths.png")
+const TEX_VFX_FOG_PORTAL := preload("res://assets/vfx/vfx_fog_portal_strip.png")
+const TEX_VFX_SINGULARITY := preload("res://assets/vfx/vfx_singularity_vortex_strip.png")
 const POST_FX_SHADER := preload("res://assets/shaders/arena_post_fx.gdshader")
+
+var _lit_plat_mid: Texture2D = null
+var _lit_plat_p2: Texture2D = null
+var _lit_shrine: Texture2D = null
+var _lit_boss_gate: Texture2D = null
+
+var _canvas_mod: CanvasModulate = null
+var _biome_key_light: PointLight2D = null
+var _biome_accent_light: PointLight2D = null
+var _shrine_light: PointLight2D = null
+var _fog_gate_light: PointLight2D = null
+var _fg_parallax_node: Node2D = null
 
 var _camera: Camera2D
 var _player: PlayerController
@@ -79,8 +97,14 @@ var _affix_grievous_timer: float = 2.0
 
 
 func _ready() -> void:
+	_lit_plat_mid = NormalMapUtil.wrap_lit_texture(TEX_PLAT_MID, "res://assets/normals/platform_mid_n.png", 0.50)
+	_lit_plat_p2 = NormalMapUtil.wrap_lit_texture(TEX_PLAT_P2, "res://assets/normals/platform_p2_n.png", 0.54)
+	_lit_shrine = NormalMapUtil.wrap_lit_texture(TEX_HEALING_SHRINE, "res://assets/normals/healing_shrine_n.png", 0.60)
+	_lit_boss_gate = NormalMapUtil.wrap_lit_texture(TEX_BOSS_GATE, "res://assets/normals/boss_fog_gate_n.png", 0.52)
+
 	_build_camera()
 	_build_arena_geometry()
+	_build_lighting_rig()
 
 	_entities_root = Node2D.new()
 	_entities_root.name = "Entities"
@@ -93,6 +117,7 @@ func _ready() -> void:
 
 	_build_sanctum_pillars()
 	CombatVfx.attach_to_world(self)
+	_build_fg_parallax_layer()
 	_build_post_fx_layer()
 
 	_hud = CombatHUD.new()
@@ -364,6 +389,9 @@ func _process(delta: float) -> void:
 		_post_fx_mat.set_shader_parameter("impact_color", Vector3(_impact_flash_color.r, _impact_flash_color.g, _impact_flash_color.b))
 		_post_fx_mat.set_shader_parameter("low_hp_pulse", low_hp)
 
+	_tick_lighting_rig()
+	if _fg_parallax_node != null and is_instance_valid(_fg_parallax_node):
+		_fg_parallax_node.queue_redraw()
 	_tick_mythic_plus_affixes(delta)
 
 
@@ -1150,16 +1178,144 @@ func _get_active_bg_texture() -> Texture2D:
 			return TEX_ARENA_BG
 
 
+func _get_active_fg_texture() -> Texture2D:
+	match _biome_kind:
+		&"ragg":
+			return TEX_FG_FOUNDRY
+		&"twins":
+			return TEX_FG_OBSERVATORY
+		&"archon":
+			return TEX_FG_SINGULARITY
+		_:
+			return TEX_FG_CATHEDRAL
+
+
+func _build_lighting_rig() -> void:
+	_canvas_mod = CanvasModulate.new()
+	_canvas_mod.name = "BiomeAmbientModulate"
+	_canvas_mod.color = Color(0.86, 0.89, 0.96)
+	add_child(_canvas_mod)
+
+	var rad_tex := NormalMapUtil.get_radial_light_texture()
+	_biome_key_light = PointLight2D.new()
+	_biome_key_light.name = "BiomeKeyLight"
+	_biome_key_light.texture = rad_tex
+	_biome_key_light.texture_scale = 9.5
+	_biome_key_light.energy = 0.55
+	_biome_key_light.height = 140.0
+	_biome_key_light.position = Vector2(640.0, 260.0)
+	add_child(_biome_key_light)
+
+	_biome_accent_light = PointLight2D.new()
+	_biome_accent_light.name = "BiomeAccentLight"
+	_biome_accent_light.texture = rad_tex
+	_biome_accent_light.texture_scale = 7.5
+	_biome_accent_light.energy = 0.42
+	_biome_accent_light.height = 110.0
+	_biome_accent_light.position = Vector2(640.0, 610.0)
+	add_child(_biome_accent_light)
+
+	_shrine_light = PointLight2D.new()
+	_shrine_light.name = "HealingShrineLight"
+	_shrine_light.texture = rad_tex
+	_shrine_light.texture_scale = 4.6
+	_shrine_light.energy = 0.0
+	_shrine_light.height = 64.0
+	_shrine_light.color = Color(0.28, 1.0, 0.72)
+	_shrine_light.position = Vector2(SHRINE_X, FLOOR_Y - 82.0)
+	add_child(_shrine_light)
+
+	_fog_gate_light = PointLight2D.new()
+	_fog_gate_light.name = "BossFogGateLight"
+	_fog_gate_light.texture = rad_tex
+	_fog_gate_light.texture_scale = 5.6
+	_fog_gate_light.energy = 0.0
+	_fog_gate_light.height = 84.0
+	_fog_gate_light.color = Color(0.76, 0.36, 1.0)
+	_fog_gate_light.position = Vector2(FOG_GATE_X, FLOOR_Y - 120.0)
+	add_child(_fog_gate_light)
+
+
+func _tick_lighting_rig() -> void:
+	if _canvas_mod == null:
+		return
+	var pulse := 0.5 + 0.5 * sin(_env_time * 2.6)
+	match _biome_kind:
+		&"vaelk":
+			_canvas_mod.color = Color(0.89, 0.84, 0.82)
+			_biome_key_light.color = Color(1.0, 0.76, 0.36)
+			_biome_accent_light.color = Color(1.0, 0.38, 0.22)
+		&"ragg":
+			_canvas_mod.color = Color(0.90, 0.82, 0.78)
+			_biome_key_light.color = Color(1.0, 0.56, 0.22)
+			_biome_accent_light.color = Color(1.0, 0.32, 0.08)
+		&"twins":
+			_canvas_mod.color = Color(0.85, 0.87, 0.96)
+			_biome_key_light.color = Color(1.0, 0.88, 0.48)
+			_biome_accent_light.color = Color(0.42, 0.84, 1.0)
+		&"archon":
+			_canvas_mod.color = Color(0.82, 0.86, 0.96)
+			_biome_key_light.color = Color(0.32, 0.92, 1.0)
+			_biome_accent_light.color = Color(0.74, 0.42, 1.0)
+		_:
+			_canvas_mod.color = Color(0.85, 0.86, 0.96)
+			_biome_key_light.color = Color(0.64, 0.46, 1.0)
+			_biome_accent_light.color = Color(0.36, 0.84, 1.0)
+
+	_biome_key_light.position = Vector2(_camera_world_x, 250.0)
+	_biome_key_light.energy = 0.54 + 0.10 * pulse + 0.14 * _phase_intensity
+	_biome_accent_light.position = Vector2(_camera_world_x, 608.0)
+	_biome_accent_light.energy = (0.48 if _biome_kind == &"ragg" else 0.34) + 0.08 * pulse
+
+	if _shrine_light != null:
+		_shrine_light.energy = (0.95 + 0.22 * sin(_env_time * 3.4)) if (campaign_act > 0 and not _shrine_used) else (0.28 if campaign_act > 0 else 0.0)
+	if _fog_gate_light != null:
+		_fog_gate_light.energy = (1.05 + 0.25 * sin(_env_time * 4.2)) if (campaign_act > 0 and not campaign_boss_locked) else 0.0
+
+
+func _build_fg_parallax_layer() -> void:
+	_fg_parallax_node = Node2D.new()
+	_fg_parallax_node.name = "ParallaxForeground3D"
+	_fg_parallax_node.z_index = 46
+	_fg_parallax_node.light_mask = 0
+	_fg_parallax_node.draw.connect(_on_fg_parallax_draw)
+	add_child(_fg_parallax_node)
+
+
+func _on_fg_parallax_draw() -> void:
+	if _fg_parallax_node == null:
+		return
+	var fg_tex := _get_active_fg_texture()
+	if fg_tex == null:
+		return
+	# True 2.5D foreground parallax: sweeps 1.24x faster than camera across scrolling corridor & subtle framing shift in Boss rooms!
+	var cam_dx := (_camera_world_x - ARENA_W * 0.5) + _camera_focus_offset.x * 2.2
+	var fg_shift := -cam_dx * 0.24
+	var tile_w := ARENA_W
+	var alpha := 0.86 if (campaign_act > 0 and not campaign_boss_locked) else 0.74
+	var tint := Color(1.0, 1.0, 1.0, alpha)
+
+	# Anchor seamless 1280px tiles around active camera center so left/right framing pillars sweep smoothly past!
+	var center_tile := floorf((_camera_world_x - fg_shift) / tile_w)
+	var src_h := 720.0 if _biome_kind == &"archon" else 656.0
+	var src_rect := Rect2(0.0, 0.0, 1280.0, src_h)
+	for offset_i in range(-1, 2):
+		var tx := (center_tile + float(offset_i)) * tile_w + fg_shift
+		_fg_parallax_node.draw_texture_rect_region(fg_tex, Rect2(tx, 0.0, tile_w, ARENA_H), src_rect, tint)
+
+
 func _draw() -> void:
 	var bg_tex := _get_active_bg_texture()
-	# 1. Bespoke Painterly Biome Backdrop — seamlessly tiled across Scrolling Campaign Corridor (-2560..1280)
+	# 1. Bespoke Painterly Biome Backdrop — 0.84x parallax depth across Scrolling Campaign Corridor (-2560..1280)
 	if campaign_act > 0:
-		# Tile 0: [-2560..-1280], Tile 1: [-1280..0] (mirrored via transform for invisible seam), Tile 2: [0..1280] Boss Chamber
+		var bg_par_x := (_camera_world_x - ARENA_W * 0.5) * 0.16
+		draw_set_transform(Vector2(bg_par_x, 0.0), 0.0, Vector2.ONE)
 		draw_texture_rect(bg_tex, Rect2(-2560.0, 0.0, ARENA_W, ARENA_H), false)
-		draw_set_transform(Vector2(0.0, 0.0), 0.0, Vector2(-1.0, 1.0))
+		draw_set_transform(Vector2(bg_par_x, 0.0), 0.0, Vector2(-1.0, 1.0))
+		draw_texture_rect(bg_tex, Rect2(0.0, 0.0, ARENA_W, ARENA_H), false)
+		draw_set_transform(Vector2(bg_par_x, 0.0), 0.0, Vector2.ONE)
 		draw_texture_rect(bg_tex, Rect2(0.0, 0.0, ARENA_W, ARENA_H), false)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		draw_texture_rect(bg_tex, Rect2(0.0, 0.0, ARENA_W, ARENA_H), false)
 	else:
 		draw_texture_rect(bg_tex, Rect2(0.0, 0.0, ARENA_W, ARENA_H), false)
 
@@ -1182,30 +1338,36 @@ func _draw() -> void:
 		for poly: PackedVector2Array in ray_polys:
 			draw_colored_polygon(poly, Color(rc.r, rc.g, rc.b, ray_a))
 
-	# 4. Campaign Corridor Landmarks: Carved Floating Platforms, Healing Crystal Shrine & Boss Fog Gate!
+	# 4. Campaign Corridor Landmarks: Normal-Mapped Carved Platforms, Healing Shrine & 3D Animated Boss Fog Gate!
 	if campaign_act > 0:
 		for pv: Dictionary in _corridor_plat_visuals:
 			var pc: Vector2 = pv["center"]
 			var pw: float = float(pv["width"])
 			var is_p2: bool = bool(pv["p2"])
-			_draw_platform_visual(pc, Vector2(pw, 76.0), TEX_PLAT_P2 if is_p2 else TEX_PLAT_MID, Color(0.84, 0.44, 1.0) if is_p2 else _biome_floor_col)
+			_draw_platform_visual(pc, Vector2(pw, 76.0), _lit_plat_p2 if is_p2 else _lit_plat_mid, Color(0.84, 0.44, 1.0) if is_p2 else _biome_floor_col)
 
 		# Sanctum Healing Crystal Fountain Shrine (x = SHRINE_X)
 		var sh_glow := 0.65 + 0.35 * sin(_env_time * 3.2)
 		var sh_col := Color(0.32, 0.96, 0.72) if not _shrine_used else Color(0.38, 0.56, 0.68)
 		for gi in range(3):
 			draw_circle(Vector2(SHRINE_X, FLOOR_Y - 92.0), (84.0 - float(gi) * 20.0) * sh_glow, Color(sh_col.r, sh_col.g, sh_col.b, 0.045 * float(gi + 1) if not _shrine_used else 0.015))
-		draw_texture_rect(TEX_HEALING_SHRINE, Rect2(SHRINE_X - 58.0, FLOOR_Y - 156.0, 116.0, 158.0), false, Color.WHITE if not _shrine_used else Color(0.65, 0.72, 0.80, 0.85))
+		draw_texture_rect(_lit_shrine if _lit_shrine != null else TEX_HEALING_SHRINE, Rect2(SHRINE_X - 58.0, FLOOR_Y - 156.0, 116.0, 158.0), false, Color.WHITE if not _shrine_used else Color(0.65, 0.72, 0.80, 0.85))
 		var font := ThemeDB.fallback_font
 		if font != null:
 			var sh_lbl := "★ 圣殿回血泉（靠近恢复全满）" if not _shrine_used else "圣殿泉水已祝福 ✓"
 			draw_string(font, Vector2(SHRINE_X - 110.0, FLOOR_Y - 166.0), sh_lbl, HORIZONTAL_ALIGNMENT_CENTER, 220.0, 11.5, sh_col)
 
-		# Towering Gothic Boss Fog Gate Archway (x = FOG_GATE_X)
+		# Towering Gothic Boss Fog Gate Archway (x = FOG_GATE_X) + Live Blender 3D Swirling Dimensional Portal!
 		var gate_pulse := 0.6 + 0.4 * sin(_env_time * 4.2)
 		for gi in range(3):
 			draw_circle(Vector2(FOG_GATE_X, FLOOR_Y - 125.0), 118.0 - float(gi) * 26.0, Color(rc.r, rc.g, rc.b, 0.04 * gate_pulse * float(gi + 1)))
-		draw_texture_rect(TEX_BOSS_GATE, Rect2(FOG_GATE_X - 96.0, FLOOR_Y - 266.0, 192.0, 268.0), false)
+		draw_texture_rect(_lit_boss_gate if _lit_boss_gate != null else TEX_BOSS_GATE, Rect2(FOG_GATE_X - 96.0, FLOOR_Y - 266.0, 192.0, 268.0), false)
+		# Animated 12-frame Blender 3D Fog Portal inside the Gothic archway
+		var p_idx := int(_env_time * 12.0) % 12
+		var p_fw := float(TEX_VFX_FOG_PORTAL.get_width()) / 12.0
+		var p_fh := float(TEX_VFX_FOG_PORTAL.get_height())
+		var p_src := Rect2(float(p_idx) * p_fw, 0.0, p_fw, p_fh)
+		draw_texture_rect_region(TEX_VFX_FOG_PORTAL, Rect2(FOG_GATE_X - 58.0, FLOOR_Y - 194.0, 116.0, 184.0), p_src, Color(0.92, 0.74, 1.0, 0.72))
 		if font != null and not campaign_boss_locked:
 			draw_string(font, Vector2(FOG_GATE_X - 110.0, FLOOR_Y - 278.0), "◆ Boss 雾门 · 穿越开战 →", HORIZONTAL_ALIGNMENT_CENTER, 220.0, 12.5, Color(1.0, 0.90, 0.42))
 
@@ -1238,20 +1400,19 @@ func _draw() -> void:
 	# 7. Crisp luminous combat deck accent line
 	draw_line(Vector2(span_left, FLOOR_Y), Vector2(ARENA_W - 28.0, FLOOR_Y), Color(_biome_floor_col.r, _biome_floor_col.g, _biome_floor_col.b, 0.58), 2.0)
 
-	# 8. Sculpted hovering mid one-way platform inside Boss Chamber
-	_draw_platform_visual(Vector2(640.0, 505.0), Vector2(248.0, 76.0), TEX_PLAT_MID, _biome_floor_col)
+	# 8. Sculpted normal-mapped hovering mid one-way platform inside Boss Chamber
+	_draw_platform_visual(Vector2(640.0, 505.0), Vector2(248.0, 76.0), _lit_plat_mid if _lit_plat_mid != null else TEX_PLAT_MID, _biome_floor_col)
 
 	# 9. Phase 2 glowing floating platforms inside Boss Chamber
 	if _p2_platforms_active:
-		_draw_platform_visual(Vector2(310.0, 448.0), Vector2(236.0, 76.0), TEX_PLAT_P2, Color(0.84, 0.44, 1.0))
-		_draw_platform_visual(Vector2(970.0, 448.0), Vector2(236.0, 76.0), TEX_PLAT_P2, Color(0.84, 0.44, 1.0))
+		_draw_platform_visual(Vector2(310.0, 448.0), Vector2(236.0, 76.0), _lit_plat_p2 if _lit_plat_p2 != null else TEX_PLAT_P2, Color(0.84, 0.44, 1.0))
+		_draw_platform_visual(Vector2(970.0, 448.0), Vector2(236.0, 76.0), _lit_plat_p2 if _lit_plat_p2 != null else TEX_PLAT_P2, Color(0.84, 0.44, 1.0))
 
 
 func _draw_boss_stage_props() -> void:
 	var pulse := 0.5 + 0.5 * sin(_env_time * 2.4)
 	match _biome_kind:
 		&"void":
-			# Subtle eldritch Void Tears flanking the Act I stained-glass nave
 			for rx: float in [235.0, 1045.0]:
 				var c := Vector2(rx, 248.0 + sin(_env_time * 1.6 + rx) * 7.0)
 				for ring_i in range(3):
@@ -1267,15 +1428,17 @@ func _draw_boss_stage_props() -> void:
 				])
 				draw_polyline(crack, Color(0.95, 0.80, 1.0, 0.78), 2.4, true)
 		&"ragg":
-			# Subtle incandescent glow pulsing beneath the foundry floor grates
 			var lava_a := 0.22 + 0.16 * pulse + 0.14 * _phase_intensity
 			draw_rect(Rect2(200.0, FLOOR_Y + 4.0, 880.0, 16.0), Color(1.0, 0.42, 0.10, lava_a * 0.35))
 		&"archon":
-			# Subtle rotating celestial resonance halo behind the dimensional rift
-			var center := Vector2(640.0, 315.0)
-			var spd := 1.0 + _phase_intensity * 1.4
-			draw_arc(center, 186.0, _env_time * 0.45 * spd, _env_time * 0.45 * spd + PI * 1.5, 44, Color(0.32, 0.92, 1.0, 0.22 + 0.10 * pulse), 2.0)
-			draw_arc(center, 158.0, -_env_time * 0.7 * spd, -_env_time * 0.7 * spd + PI * 1.3, 38, Color(1.0, 0.86, 0.36, 0.24), 1.8)
+			# Live 12-frame Blender 3D Gravitational Accretion Vortex spinning behind the Singularity Apex!
+			var center := Vector2(640.0, 290.0)
+			var s_idx := int(_env_time * 10.0 * (1.0 + _phase_intensity * 0.6)) % 12
+			var s_fw := float(TEX_VFX_SINGULARITY.get_width()) / 12.0
+			var s_fh := float(TEX_VFX_SINGULARITY.get_height())
+			var s_src := Rect2(float(s_idx) * s_fw, 0.0, s_fw, s_fh)
+			var sz := 360.0 + 36.0 * _phase_intensity
+			draw_texture_rect_region(TEX_VFX_SINGULARITY, Rect2(center - Vector2(sz * 0.5, sz * 0.5), Vector2(sz, sz)), s_src, Color(0.82, 0.95, 1.0, 0.62 + 0.14 * pulse))
 
 
 func _draw_platform_visual(center: Vector2, draw_size: Vector2, tex: Texture2D, glow_col: Color) -> void:
@@ -1283,3 +1446,4 @@ func _draw_platform_visual(center: Vector2, draw_size: Vector2, tex: Texture2D, 
 	var rect := Rect2(Vector2(center.x - draw_size.x * 0.5, center.y - 11.0 + hover), draw_size)
 	draw_circle(Vector2(center.x, center.y + 22.0 + hover), 44.0, Color(glow_col.r, glow_col.g, glow_col.b, 0.13))
 	draw_texture_rect(tex, rect, false)
+

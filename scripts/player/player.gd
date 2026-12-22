@@ -90,6 +90,8 @@ const TEX_CAST := preload("res://assets/sprites/player_cast.png")
 
 var _sprite: Sprite2D = null
 var _sprite_mat: ShaderMaterial = null
+var _lit_poses: Dictionary = {}
+var _hero_light: PointLight2D = null
 var _anim_clock: float = 0.0
 var _was_on_floor: bool = true
 var _squash_scale: Vector2 = Vector2.ONE
@@ -165,16 +167,39 @@ func _ready() -> void:
 	kick_hitbox.add_child(kick_col)
 	add_child(kick_hitbox)
 
+	_lit_poses = {
+		"idle": NormalMapUtil.wrap_lit_texture(TEX_IDLE, "res://assets/normals/player_idle_n.png", 0.52),
+		"run1": NormalMapUtil.wrap_lit_texture(TEX_RUN1, "res://assets/normals/player_run1_n.png", 0.52),
+		"run2": NormalMapUtil.wrap_lit_texture(TEX_RUN2, "res://assets/normals/player_run2_n.png", 0.52),
+		"run3": NormalMapUtil.wrap_lit_texture(TEX_RUN3, "res://assets/normals/player_run3_n.png", 0.52),
+		"run4": NormalMapUtil.wrap_lit_texture(TEX_RUN4, "res://assets/normals/player_run4_n.png", 0.52),
+		"jump": NormalMapUtil.wrap_lit_texture(TEX_JUMP, "res://assets/normals/player_jump_n.png", 0.52),
+		"fall": NormalMapUtil.wrap_lit_texture(TEX_FALL, "res://assets/normals/player_fall_n.png", 0.52),
+		"dash": NormalMapUtil.wrap_lit_texture(TEX_DASH, "res://assets/normals/player_dash_n.png", 0.52),
+		"kick": NormalMapUtil.wrap_lit_texture(TEX_KICK, "res://assets/normals/player_kick_n.png", 0.52),
+		"cast": NormalMapUtil.wrap_lit_texture(TEX_CAST, "res://assets/normals/player_cast_n.png", 0.52),
+	}
+
 	_sprite = Sprite2D.new()
 	_sprite.name = "PlayerSprite"
-	_sprite.texture = TEX_IDLE
-	_sprite.position = Vector2(0.0, -4.0)
-	_sprite.scale = Vector2(0.70, 0.70)
+	_sprite.texture = _lit_poses["idle"]
+	_sprite.position = Vector2(0.0, -18.0)
+	_sprite.scale = Vector2(0.49, 0.49)
 	_sprite.z_index = 4
 	_sprite_mat = ShaderMaterial.new()
 	_sprite_mat.shader = COMBAT_FX_SHADER
 	_sprite.material = _sprite_mat
 	add_child(_sprite)
+
+	_hero_light = PointLight2D.new()
+	_hero_light.name = "HeroArcaneLight"
+	_hero_light.texture = NormalMapUtil.get_radial_light_texture()
+	_hero_light.texture_scale = 3.2
+	_hero_light.energy = 0.62
+	_hero_light.height = 48.0
+	_hero_light.color = Color(0.36, 0.88, 1.0)
+	_hero_light.position = Vector2(12.0, -24.0)
+	add_child(_hero_light)
 
 	for i in range(6):
 		_scarf_points.append(global_position)
@@ -707,19 +732,34 @@ func _update_player_visuals(delta: float) -> void:
 
 	if _sprite != null:
 		_sprite.flip_h = facing < 0
-		var target_tex: Texture2D = TEX_IDLE
+		var target_key := "idle"
 		if _charge_timer > 0.0:
-			target_tex = TEX_DASH
+			target_key = "dash"
 		elif _kick_visual_timer > 0.0:
-			target_tex = TEX_KICK
+			target_key = "kick"
 		elif cast_bar.is_casting:
-			target_tex = TEX_CAST
+			target_key = "cast"
 		elif not on_floor:
-			target_tex = TEX_JUMP if velocity.y < 40.0 else TEX_FALL
+			target_key = "jump" if velocity.y < 40.0 else "fall"
 		elif absf(velocity.x) > 35.0:
-			var run_frames: Array[Texture2D] = [TEX_RUN1, TEX_RUN2, TEX_RUN3, TEX_RUN4]
-			target_tex = run_frames[int(_anim_clock * 12.0) % 4]
-		_sprite.texture = target_tex
+			var run_keys := ["run1", "run2", "run3", "run4"]
+			target_key = run_keys[int(_anim_clock * 12.0) % 4]
+		_sprite.texture = _lit_poses.get(target_key, TEX_IDLE)
+
+		if _hero_light != null:
+			_hero_light.position = Vector2(float(facing) * 18.0, -24.0)
+			if overcharge_ready or status.damage_buff_remaining > 0.0:
+				_hero_light.color = Color(1.0, 0.86, 0.34)
+				_hero_light.energy = 0.64 + 0.10 * sin(_anim_clock * 10.0)
+				_hero_light.texture_scale = 3.5
+			elif cast_bar.is_casting:
+				_hero_light.color = Color(0.76, 0.44, 1.0)
+				_hero_light.energy = 0.68
+				_hero_light.texture_scale = 3.6
+			else:
+				_hero_light.color = Color(0.34, 0.88, 1.0)
+				_hero_light.energy = 0.44 + 0.06 * sin(_anim_clock * 4.0)
+				_hero_light.texture_scale = 3.0
 
 		var breath := sin(_anim_clock * 4.2) * 0.022 if (on_floor and absf(velocity.x) < 20.0) else 0.0
 		_sprite.scale = Vector2(0.49 * _squash_scale.x * (1.0 + breath), 0.49 * _squash_scale.y * (1.0 - breath))

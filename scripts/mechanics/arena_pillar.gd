@@ -69,9 +69,14 @@ func reset_intact() -> void:
 
 const TEX_PILLAR := preload("res://assets/env/arena_pillar.png")
 const TEX_PILLAR_BROKEN := preload("res://assets/env/arena_pillar_broken.png")
+var _lit_intact: Texture2D = null
+var _lit_broken: Texture2D = null
 
 
 func _draw() -> void:
+	if _lit_intact == null:
+		_lit_intact = NormalMapUtil.wrap_lit_texture(TEX_PILLAR, "res://assets/normals/arena_pillar_n.png", 0.56)
+		_lit_broken = NormalMapUtil.wrap_lit_texture(TEX_PILLAR_BROKEN, "res://assets/normals/arena_pillar_broken_n.png", 0.45)
 	var w := pillar_size.x
 	var h := pillar_size.y
 	var draw_w := 78.0
@@ -79,12 +84,12 @@ func _draw() -> void:
 	var tex_rect := Rect2(-draw_w * 0.5, -draw_h + 4.0, draw_w, draw_h)
 
 	if is_intact:
-		draw_texture_rect(TEX_PILLAR, tex_rect, false)
+		draw_texture_rect(_lit_intact, tex_rect, false)
 		var font := ThemeDB.fallback_font
 		if font != null:
 			draw_string(font, Vector2(-46.0, -draw_h - 6.0), "引撞立柱", HORIZONTAL_ALIGNMENT_CENTER, 92.0, 11.5, Color(1.0, 0.90, 0.48))
 	else:
-		draw_texture_rect(TEX_PILLAR_BROKEN, tex_rect, false)
+		draw_texture_rect(_lit_broken, tex_rect, false)
 		var ratio := clampf(respawn_elapsed / maxf(0.1, respawn_duration), 0.0, 1.0)
 		draw_rect(Rect2(-w * 0.6, -12.0, w * 1.2, 6.0), Color(0.06, 0.08, 0.14, 0.85))
 		draw_rect(Rect2(-w * 0.6, -12.0, w * 1.2 * ratio, 6.0), Color(0.38, 0.84, 1.0, 0.9))

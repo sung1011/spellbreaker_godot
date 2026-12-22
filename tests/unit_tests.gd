@@ -46,6 +46,7 @@ func _run_all() -> void:
 	await _run_async_test("v1.1 Visuals, Additive VFX, Post-FX & Combat Feel: 10 player poses, BLEND_MODE_ADD, kick lunge & [H] HUD overlay", _test_v11_polish_and_postfx)
 	await _run_async_test("v1.2 Depth, Biomes, DBM HUD & Multi-Theme BGM: Perfect Dash, Rail-Shot, Air-Kick Stall, Stage Biomes & Grade Stamp", _test_v12_combat_dbm_bgm_and_stage)
 	await _run_async_test("v2.0 Commercial Overhaul: 5 Biome Artworks, Multi-Screen Menu, Scrolling Campaign Acts, Shrine & Fog Gate Boss Lock", _test_v20_commercial_campaign_and_ui)
+	await _run_async_test("v2.1 Blender 3D Pipeline: 5 VFX Flipbooks, 28 Tangent Normal Maps, PointLight2D Rig & 2.5D Parallax Layers", _test_v21_blender_vfx_normals_and_parallax)
 
 	CombatStats.set_difficulty(DifficultyConfig.Tier.NORMAL)
 	CombatStats.set_talent(TalentBuild.Spec.BREAKER)
@@ -1172,6 +1173,55 @@ func _test_v20_commercial_campaign_and_ui() -> void:
 	Engine.time_scale = 1.0
 	arena.queue_free()
 	await get_tree().process_frame
+
+
+func _test_v21_blender_vfx_normals_and_parallax() -> void:
+	# 1. All 5 Blender 3D VFX flipbooks, 4 2.5D parallax layers & sample tangent normal maps exist
+	var v21_assets := [
+		"res://assets/vfx/vfx_cast_circle_strip.png",
+		"res://assets/vfx/vfx_arcane_burst_strip.png",
+		"res://assets/vfx/vfx_slash_arc_strip.png",
+		"res://assets/vfx/vfx_fog_portal_strip.png",
+		"res://assets/vfx/vfx_singularity_vortex_strip.png",
+		"res://assets/parallax/fg_cathedral_pillars.png",
+		"res://assets/parallax/fg_foundry_girders.png",
+		"res://assets/parallax/fg_observatory_gears.png",
+		"res://assets/parallax/fg_singularity_monoliths.png",
+		"res://assets/normals/player_idle_n.png",
+		"res://assets/normals/inquisitor_vaelk_n.png",
+		"res://assets/normals/archon_singularity_n.png",
+		"res://assets/normals/arena_pillar_n.png",
+		"res://assets/normals/boss_fog_gate_n.png",
+	]
+	for p: String in v21_assets:
+		_assert_true(FileAccess.file_exists(p), "v2.1 Blender/Normal asset exists: %s" % p)
+
+	# 2. NormalMapUtil builds cached CanvasTexture with normal_texture attached
+	var raw_tex := load("res://assets/sprites/inquisitor_vaelk.png") as Texture2D
+	var lit_tex := NormalMapUtil.wrap_from_sprite_path(raw_tex, "res://assets/sprites/inquisitor_vaelk.png")
+	_assert_true(lit_tex is CanvasTexture and (lit_tex as CanvasTexture).normal_texture != null, "NormalMapUtil wraps diffuse sprite with Tangent-Space Normal Map CanvasTexture")
+
+	# 3. Arena mounts real-time 2D Lighting Rig, 2.5D Parallax Foreground & Blender Flipbook VFX
+	var arena_scene := load("res://scenes/main/arena.tscn") as PackedScene
+	var arena := arena_scene.instantiate() as ArenaController
+	add_child(arena)
+	await get_tree().process_frame
+
+	_assert_true(arena._canvas_mod != null and arena._biome_key_light != null, "ArenaController mounts CanvasModulate + BiomeKeyLight rig")
+	_assert_true(arena._fg_parallax_node != null and arena._fg_parallax_node.z_index >= 40, "ArenaController mounts 2.5D Blender ParallaxForeground3D layer")
+	var player := arena.get_node("Entities/Player") as PlayerController
+	_assert_true(player._hero_light != null and player._sprite.texture is CanvasTexture, "Player mounts HeroArcaneLight and Normal-Mapped CanvasTexture")
+
+	CombatVfx.spawn_flipbook(&"burst", Vector2(640.0, 420.0), Vector2(240.0, 240.0), Color.CYAN, 0.35)
+	CombatVfx.spawn_flipbook(&"slash", Vector2(540.0, 460.0), Vector2(180.0, 140.0), Color.GOLD, 0.25)
+	CombatVfx.pulse_light(Vector2(640.0, 420.0), Color.GOLD, 1.8, 0.25)
+	_assert_true(CombatVfx._flipbooks.size() >= 2 and CombatVfx._burst_light != null and CombatVfx._burst_light.energy > 0.5, "CombatVfx spawns Blender 3D flipbooks and pulses transient PointLight2D")
+	CombatVfx._process(0.6)
+	_assert_true(CombatVfx._flipbooks.is_empty(), "CombatVfx Blender 3D flipbooks decay cleanly")
+
+	arena.queue_free()
+	await get_tree().process_frame
+
 
 
 
