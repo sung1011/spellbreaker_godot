@@ -23,8 +23,8 @@ var _spell_solar_pillars: SpellData
 
 func _init() -> void:
 	display_name = "双子魔导·索尔 & 露娜"
-	max_hp = 900.0
-	max_stagger = 115.0
+	max_hp = 1480.0
+	max_stagger = 130.0
 	uses_stagger_bar = true
 	immune_to_hard_stun = true
 	is_main_boss = true
@@ -164,9 +164,8 @@ func _execute_next_pattern() -> void:
 				_action_timer = 1.35
 			2:
 				_spawn_twin_tether()
-				if luna != null and is_instance_valid(luna):
-					luna.start_purple_cast(false)
-				_action_timer = 1.55
+				_reposition_twins()
+				_action_timer = 1.65
 
 	_pattern_index += 1
 

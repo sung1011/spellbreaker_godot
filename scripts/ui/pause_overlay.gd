@@ -4,6 +4,7 @@ extends CanvasLayer
 
 signal resume_requested()
 signal restart_requested()
+signal phase_jump_requested()
 signal difficulty_cycled()
 signal talent_cycled()
 signal aim_toggled()
@@ -32,8 +33,8 @@ func _ready() -> void:
 	add_child(_canvas)
 	visible = false
 
-	for i in range(11):
-		_item_rects.append(Rect2(400.0, 128.0 + float(i) * 43.0, 480.0, 36.0))
+	for i in range(12):
+		_item_rects.append(Rect2(400.0, 114.0 + float(i) * 44.0, 480.0, 36.0))
 	for i in range(KeybindManager.REBINDABLE_ACTIONS.size() + 2):
 		_keybind_rects.append(Rect2(380.0, 148.0 + float(i) * 48.0, 520.0, 40.0))
 
@@ -146,31 +147,34 @@ func _activate_item(idx: int) -> void:
 			close_menu()
 			restart_requested.emit()
 		2:
+			close_menu()
+			phase_jump_requested.emit()
+		3:
 			difficulty_cycled.emit()
 			_canvas.queue_redraw()
-		3:
+		4:
 			talent_cycled.emit()
 			_canvas.queue_redraw()
-		4:
+		5:
 			aim_toggled.emit()
 			_canvas.queue_redraw()
-		5:
+		6:
 			shake_toggled.emit()
 			_canvas.queue_redraw()
-		6:
+		7:
 			colorblind_toggled.emit()
 			_canvas.queue_redraw()
-		7:
+		8:
 			sfx_toggled.emit()
 			_canvas.queue_redraw()
-		8:
+		9:
 			bgm_toggled.emit()
 			_canvas.queue_redraw()
-		9:
+		10:
 			in_keybind_menu = true
 			selected_idx = 0
 			_canvas.queue_redraw()
-		10:
+		11:
 			close_menu()
 			return_to_lobby_requested.emit()
 
@@ -187,7 +191,7 @@ func _activate_keybind_item(idx: int) -> void:
 		_canvas.queue_redraw()
 	else:
 		in_keybind_menu = false
-		selected_idx = 9
+		selected_idx = 10
 		_canvas.queue_redraw()
 
 
@@ -219,16 +223,16 @@ func _on_draw() -> void:
 		return
 
 	_canvas.draw_rect(Rect2(0.0, 0.0, 1280.0, 720.0), Color(0.015, 0.022, 0.05, 0.78))
-	var panel := Rect2(348.0, 50.0, 584.0, 610.0)
+	var panel := Rect2(348.0, 32.0, 584.0, 654.0)
 	_draw_bevel_panel(panel, Color(0.045, 0.065, 0.125, 0.96), Color(0.92, 0.76, 0.40, 0.90), 2.2, true)
-	_canvas.draw_line(panel.position + Vector2(36.0, 102.0), panel.position + Vector2(panel.size.x - 36.0, 102.0), Color(1.0, 0.84, 0.36, 0.42), 1.2)
+	_canvas.draw_line(panel.position + Vector2(36.0, 70.0), panel.position + Vector2(panel.size.x - 36.0, 70.0), Color(1.0, 0.84, 0.36, 0.42), 1.2)
 
 	if in_keybind_menu:
 		_draw_keybind_menu(font, panel)
 		return
 
-	_canvas.draw_string(font, Vector2(panel.position.x, panel.position.y + 42.0), "暂停与设置  //  PAUSED & SETTINGS", HORIZONTAL_ALIGNMENT_CENTER, panel.size.x, 19.5, Color(1.0, 0.90, 0.38))
-	_canvas.draw_string(font, Vector2(panel.position.x, panel.position.y + 68.0), "鼠标悬停或上下键选择  ·  点击 / Enter 切换  ·  Esc 继续", HORIZONTAL_ALIGNMENT_CENTER, panel.size.x, 11.2, Color(0.72, 0.82, 0.94))
+	_canvas.draw_string(font, Vector2(panel.position.x, panel.position.y + 34.0), "暂停与设置  //  PAUSED & SETTINGS", HORIZONTAL_ALIGNMENT_CENTER, panel.size.x, 19.0, Color(1.0, 0.90, 0.38))
+	_canvas.draw_string(font, Vector2(panel.position.x, panel.position.y + 56.0), "鼠标悬停或上下键选择  ·  点击 / Enter 切换  ·  Esc 继续", HORIZONTAL_ALIGNMENT_CENTER, panel.size.x, 10.8, Color(0.72, 0.82, 0.94))
 
 	var diff := CombatStats.get_difficulty_profile()
 	var talent := CombatStats.get_talent_profile()
@@ -236,6 +240,7 @@ func _on_draw() -> void:
 	var items := [
 		["继续战斗", "Esc", Color(0.36, 0.94, 0.72)],
 		["重新开始当前试炼", "R", Color(0.36, 0.90, 1.0)],
+		["阶段练习：直跳 P2 / P3", "P", Color(1.0, 0.80, 0.28)],
 		["试炼难度（切换并重开）", str(diff["name"]), diff["color"]],
 		["战斗流派", str(talent["name"]), talent["color"]],
 		["瞄准模式 (F)", "360° 鼠标" if free_aim else "8向 跑轰", Color(0.45, 0.92, 1.0)],

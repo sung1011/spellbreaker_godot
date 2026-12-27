@@ -27,8 +27,8 @@ var _spell_singularity_pulse: SpellData
 
 func _init() -> void:
 	display_name = "大断法审判长·奥术奇点"
-	max_hp = 1100.0
-	max_stagger = 130.0
+	max_hp = 1750.0
+	max_stagger = 145.0
 	uses_stagger_bar = true
 	immune_to_hard_stun = true
 	is_main_boss = true
@@ -117,15 +117,15 @@ func _execute_next_pattern() -> void:
 			1:
 				_teleport_to_furthest_anchor()
 				cast_bar.start_cast(_spell_decree)
-				_action_timer = 1.1
+				_action_timer = 1.35
 			2:
 				cast_bar.start_cast(_spell_laser_wall)
 				_spawn_sweeping_laser_walls(false)
-				_action_timer = 1.2
+				_action_timer = 1.30
 			_:
 				_spawn_mirror_wave(1)
-				cast_bar.start_cast(_spell_decree)
-				_action_timer = 1.4
+				_teleport_to_furthest_anchor()
+				_action_timer = 1.65
 	elif phase == 2:
 		match _pattern_index % 3:
 			1:
@@ -140,24 +140,25 @@ func _execute_next_pattern() -> void:
 				_action_timer = 1.45
 			_:
 				cast_bar.start_cast(_spell_singularity_pulse)
-				_action_timer = 1.25
+				_action_timer = 1.35
 	else:
-		# Phase 3: Accelerated high-pressure enrage chain
+		# Phase 3: High-pressure enrage chain spaced cleanly against Kick (4s) & Stun (7s) CDs
 		if CombatStats.difficulty_tier == DifficultyConfig.Tier.MYTHIC and (_active_tether == null or not is_instance_valid(_active_tether)):
 			_spawn_singularity_tether()
 		match _pattern_index % 3:
 			1:
 				_teleport_to_furthest_anchor()
 				cast_bar.start_cast(_spell_decree)
-				_action_timer = 0.85
+				_action_timer = 1.25
 			2:
 				_spawn_sweeping_laser_walls(true)
 				cast_bar.start_cast(_spell_singularity_pulse)
-				_action_timer = 0.95
+				_action_timer = 1.45
 			_:
 				_spawn_mirror_wave(2)
-				cast_bar.start_cast(_spell_decree)
-				_action_timer = 1.0
+				cast_bar.start_cast(_spell_laser_wall)
+				_spawn_sweeping_laser_walls(false)
+				_action_timer = 1.50
 
 
 func _teleport_to_furthest_anchor() -> void:
@@ -257,6 +258,10 @@ func _on_cast_completed(spell: SpellData) -> void:
 		_register_telegraph(pulse_zone)
 
 
+func _on_interrupted_penalty(_spell: SpellData) -> void:
+	_action_timer = maxf(_action_timer, 1.55)
+
+
 func _on_health_changed(current_hp: float, max_hp_val: float) -> void:
 	var ratio := current_hp / maxf(1.0, max_hp_val)
 	if phase == 1 and ratio <= 0.65:
@@ -275,7 +280,7 @@ func _on_health_changed(current_hp: float, max_hp_val: float) -> void:
 		BgmSynth.set_intensity(3)
 		GameEvents.arena_phase_changed.emit(3)
 		var is_mythic := CombatStats.difficulty_tier == DifficultyConfig.Tier.MYTHIC
-		enrage_timer = 20.0 if is_mythic else 25.0
+		enrage_timer = 26.0 if is_mythic else 30.0
 		cast_bar.speed_scale *= 1.18
 		CombatFeel.shake(14.0, 0.38)
 		CombatFeel.zoom_punch(0.07, 0.36)

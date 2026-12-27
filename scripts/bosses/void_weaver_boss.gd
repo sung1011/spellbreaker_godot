@@ -23,7 +23,7 @@ var _spell_floor_corruption: SpellData
 
 func _init() -> void:
 	display_name = "虚空织法者·艾尔德"
-	max_hp = 680.0
+	max_hp = 1050.0
 	max_stagger = 100.0
 	uses_stagger_bar = true
 	immune_to_hard_stun = true

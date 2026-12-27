@@ -11,6 +11,7 @@ extends Resource
 @export var last_second_heal: float = 0.0
 @export var charge_landing_blast_damage: float = 0.0
 @export var shockwave_stagger_mult: float = 1.0
+@export var shockwave_damage_mult: float = 1.0
 @export var interrupt_spell_cdr: float = 0.0
 @export var high_hp_weapon_bonus: float = 0.0
 @export var mechanic_clear_heal: float = 0.0

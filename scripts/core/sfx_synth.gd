@@ -25,14 +25,24 @@ func play(sfx_name: StringName, pitch_jitter: float = 0.05, volume_offset_db: fl
 	play_pitched(sfx_name, 1.0, pitch_jitter, volume_offset_db)
 
 
+func get_headroom_trim_db(active_voices: int) -> float:
+	if active_voices <= 2:
+		return 0.0
+	return -minf(6.0, float(active_voices - 2) * 1.6)
+
+
 func play_pitched(sfx_name: StringName, base_pitch: float, pitch_jitter: float = 0.03, volume_offset_db: float = 0.0) -> void:
 	if muted or not _streams.has(sfx_name):
 		return
+	var active_voices := 0
+	for p: AudioStreamPlayer in _players:
+		if p.playing:
+			active_voices += 1
 	var player := _players[_next_player_idx]
 	_next_player_idx = (_next_player_idx + 1) % POOL_SIZE
 	player.stream = _streams[sfx_name]
 	player.pitch_scale = clampf(base_pitch + randf_range(-pitch_jitter, pitch_jitter), 0.4, 2.2)
-	player.volume_db = -8.0 + volume_offset_db
+	player.volume_db = -8.0 + volume_offset_db + get_headroom_trim_db(active_voices)
 	player.play()
 
 

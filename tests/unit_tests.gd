@@ -47,6 +47,7 @@ func _run_all() -> void:
 	await _run_async_test("v1.2 Depth, Biomes, DBM HUD & Multi-Theme BGM: Perfect Dash, Rail-Shot, Air-Kick Stall, Stage Biomes & Grade Stamp", _test_v12_combat_dbm_bgm_and_stage)
 	await _run_async_test("v2.0 Commercial Overhaul: 5 Biome Artworks, Multi-Screen Menu, Scrolling Campaign Acts, Shrine & Fog Gate Boss Lock", _test_v20_commercial_campaign_and_ui)
 	await _run_async_test("v2.1 Blender 3D Pipeline: 5 VFX Flipbooks, 28 Tangent Normal Maps, PointLight2D Rig & 2.5D Parallax Layers", _test_v21_blender_vfx_normals_and_parallax)
+	await _run_async_test("v2.2 Optimization Polish: P2/P3 Phase Practice Jump, BGM Ducking, SFX Headroom, Clean DBM Names & MainMenu Clicks", _test_v22_phase_practice_mix_and_ui_fixes)
 
 	CombatStats.set_difficulty(DifficultyConfig.Tier.NORMAL)
 	CombatStats.set_talent(TalentBuild.Spec.BREAKER)
@@ -335,7 +336,7 @@ func _test_vaelk_and_difficulty_integration() -> void:
 		arena.queue_free()
 		return
 
-	_assert_approx(vaelk.health.max_hp, 760.0 * 1.30, 0.5, "Heroic Vaelk HP scales 1.30x")
+	_assert_approx(vaelk.health.max_hp, 1280.0 * 1.30, 0.5, "Heroic Vaelk HP scales 1.30x")
 	_assert_approx(vaelk.cast_bar.speed_scale, 1.18, 0.01, "Heroic Vaelk cast speed scales 1.18x")
 	_assert_true(arena._pillars_active and arena._pillars.size() == 2 and arena._pillars[0].is_intact, "Vaelk arena activates 2 intact Sanctum Pillars")
 
@@ -860,7 +861,7 @@ func _test_archon_boss_integration() -> void:
 	archon.health.apply_damage(archon.health.max_hp * 0.36)
 	await get_tree().process_frame
 	_assert_true(archon.phase == 3, "Archon transitions to Phase 3 at <= 30% HP")
-	_assert_true(archon.enrage_timer > 0.0 and archon.enrage_timer <= 20.0, "Mythic Archon P3 starts 20s soft enrage timer")
+	_assert_true(archon.enrage_timer > 0.0 and archon.enrage_timer <= 26.0, "Mythic Archon P3 starts 26s soft enrage timer")
 	_assert_true(archon._active_tether != null and is_instance_valid(archon._active_tether), "Mythic Archon P3 attaches Singularity TetherLink")
 
 	# Advance enrage countdown to trigger Soft Enrage
@@ -1220,6 +1221,84 @@ func _test_v21_blender_vfx_normals_and_parallax() -> void:
 	_assert_true(CombatVfx._flipbooks.is_empty(), "CombatVfx Blender 3D flipbooks decay cleanly")
 
 	arena.queue_free()
+	await get_tree().process_frame
+
+
+func _test_v22_phase_practice_mix_and_ui_fixes() -> void:
+	# 1. BGM Sidechain Ducking & SFX Polyphony Headroom
+	var base_db := BgmSynth.BASE_VOLUME_DB
+	BgmSynth.duck(-7.5, 0.45)
+	_assert_true(BgmSynth.get_effective_volume_db() < base_db - 6.0, "BgmSynth.duck() attenuates BGM volume immediately for crisp SFX punch")
+	BgmSynth._process(0.6)
+	_assert_approx(BgmSynth.get_effective_volume_db(), base_db, 0.25, "BgmSynth.duck() smoothly releases back to BASE_VOLUME_DB")
+	_assert_approx(SfxSynth.get_headroom_trim_db(2), 0.0, 0.01, "SfxSynth headroom trim is 0 dB for <= 2 simultaneous voices")
+	_assert_true(SfxSynth.get_headroom_trim_db(6) <= -5.5, "SfxSynth headroom trim attenuates dense polyphony (>= 6 voices) to avoid WebAudio clipping")
+
+	# 2. P2/P3 Phase Practice Jump on 3-phase ArchonSingularityBoss + record guard + PauseOverlay 12-row layout
+	CombatStats.set_difficulty(DifficultyConfig.Tier.NORMAL)
+	var arena_scene := load("res://scenes/main/arena.tscn") as PackedScene
+	var arena := arena_scene.instantiate() as ArenaController
+	add_child(arena)
+	await get_tree().process_frame
+
+	# Clean DBM enemy short-name sanitization (zero dangling parenthesis)
+	_assert_true(arena._hud._short_enemy_name("青金木桩 (青金踢断)") == "青金木桩", "CombatHUD._short_enemy_name strips parenthetical suffix cleanly")
+	_assert_true(arena._hud._short_enemy_name("精英 · 奥术巡卫官") == "奥术巡卫官", "CombatHUD._short_enemy_name strips elite prefix cleanly")
+
+	# PauseOverlay 12-row layout fits cleanly inside 720p viewport
+	_assert_true(arena._pause_overlay._item_rects.size() == 12, "PauseOverlay exposes 12 menu rows including P2/P3 Phase Practice Jump")
+	var last_rect: Rect2 = arena._pause_overlay._item_rects[11]
+	_assert_true(last_rect.end.y < 690.0, "PauseOverlay 12th row stays cleanly within 720p viewport (end.y = %.1f)" % last_rect.end.y)
+
+	# Disallowed in Training Room
+	arena._start_mode(ArenaController.EncounterMode.TRAINING_ROOM)
+	await get_tree().process_frame
+	_assert_true(not arena.practice_jump_phase(), "practice_jump_phase() rejects Training Room mode")
+
+	# Works P1 -> P2 -> P3 on 3-phase ArchonSingularityBoss and restores player HP/CDs
+	arena._start_mode(ArenaController.EncounterMode.ARCHON_ONLY)
+	await get_tree().process_frame
+	var player := arena.get_node("Entities/Player") as PlayerController
+	var archon := arena._active_boss as ArchonSingularityBoss
+	_assert_true(archon != null and archon.phase == 1, "Archon starts in Phase 1 before practice jump")
+
+	player.health.apply_damage(50.0)
+	player._kick_cd = 3.0
+	player._spell_cd = 5.0
+	var ok_p2 := arena.practice_jump_phase()
+	await get_tree().process_frame
+	_assert_true(ok_p2 and archon.phase == 2, "practice_jump_phase() jumps Archon cleanly from P1 -> P2")
+	_assert_true(CombatStats.practice_phase_jump_used, "practice_jump_phase() sets practice_phase_jump_used guard flag")
+	_assert_true(player.health.current_hp >= player.health.max_hp - 0.1 and player._kick_cd == 0.0 and player._spell_cd == 0.0, "practice_jump_phase() restores Player HP and resets skill CDs")
+
+	var ok_p3 := arena.practice_jump_phase()
+	await get_tree().process_frame
+	_assert_true(ok_p3 and archon.phase == 3, "practice_jump_phase() jumps 3-phase Archon cleanly from P2 -> P3")
+	_assert_true(not arena.practice_jump_phase(), "practice_jump_phase() returns false once already in final phase P3")
+
+	# Killing Boss in practice mode MUST NOT overwrite official SaveManager clear count
+	var clears_before := SaveManager.get_total_clears()
+	archon.health.apply_damage(archon.health.max_hp + 100.0)
+	await get_tree().process_frame
+	_assert_true(SaveManager.get_total_clears() == clears_before, "Practice phase jump victory does not cheese official SaveManager clear records")
+
+	arena.queue_free()
+	await get_tree().process_frame
+
+	# 3. MainMenuController _gui_input click activation (fixes swallowed mouse clicks)
+	CombatStats.pending_menu_view = &"title"
+	var menu_scene := load("res://scenes/main/main_menu.tscn") as PackedScene
+	var menu := menu_scene.instantiate() as MainMenuController
+	add_child(menu)
+	await get_tree().process_frame
+	_assert_true(menu.current_screen == MainMenuController.Screen.TITLE, "MainMenu starts on TITLE screen")
+	var click_ev := InputEventMouseButton.new()
+	click_ev.button_index = MOUSE_BUTTON_LEFT
+	click_ev.pressed = true
+	click_ev.position = menu._title_btn_rects[1].get_center()
+	menu._gui_input(click_ev)
+	_assert_true(menu.current_screen == MainMenuController.Screen.BOSS_RUSH, "MainMenu _gui_input activates Title button on single left click")
+	menu.queue_free()
 	await get_tree().process_frame
 
 

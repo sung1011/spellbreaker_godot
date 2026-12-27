@@ -134,6 +134,7 @@ func _ready() -> void:
 	_pause_overlay.name = "PauseOverlay"
 	add_child(_pause_overlay)
 	_pause_overlay.restart_requested.connect(_restart_current_run)
+	_pause_overlay.phase_jump_requested.connect(practice_jump_phase)
 	_pause_overlay.difficulty_cycled.connect(_on_cycle_difficulty)
 	_pause_overlay.talent_cycled.connect(_on_cycle_talent)
 	_pause_overlay.aim_toggled.connect(_on_toggle_aim)
@@ -208,6 +209,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_on_toggle_aim()
 		elif key_ev.physical_keycode == KEY_M:
 			_on_toggle_bgm()
+		elif key_ev.physical_keycode == KEY_P:
+			practice_jump_phase()
 		elif key_ev.physical_keycode == KEY_H:
 			if _hud != null:
 				_hud.toggle_help_overlay()
@@ -217,6 +220,56 @@ func _unhandled_input(event: InputEvent) -> void:
 		var kev2 := event as InputEventKey
 		if kev2.physical_keycode == KEY_N and campaign_act >= 1 and campaign_act < 5 and _hud != null and _hud.has_next_act_banner():
 			_advance_next_campaign_act()
+
+
+func practice_jump_phase() -> bool:
+	var single_boss_modes := [
+		EncounterMode.BOSS_ONLY,
+		EncounterMode.VAELK_ONLY,
+		EncounterMode.RAGG_ONLY,
+		EncounterMode.TWINS_ONLY,
+		EncounterMode.ARCHON_ONLY,
+	]
+	if not single_boss_modes.has(_current_mode) or (campaign_act > 0 and not campaign_boss_locked):
+		CombatFeel.spawn_text(Vector2(_camera_world_x, 220.0), "阶段练习仅在单挑 Boss 战中可用（按 2-6 选择 Boss）", Color(0.76, 0.86, 0.98), 1.1)
+		return false
+	if _active_boss == null or not is_instance_valid(_active_boss) or _active_boss.health.is_dead:
+		return false
+
+	var is_three_phase := (_active_boss is InquisitorVaelkBoss or _active_boss is ArchonSingularityBoss)
+	var cur_phase := int(_active_boss.get("phase")) if _active_boss.get("phase") != null else 1
+	var target_ratio := -1.0
+	var target_phase := cur_phase + 1
+	if is_three_phase:
+		if cur_phase == 1:
+			target_ratio = 0.64
+			target_phase = 2
+		elif cur_phase == 2:
+			target_ratio = 0.29
+			target_phase = 3
+	else:
+		if cur_phase == 1:
+			target_ratio = 0.49
+			target_phase = 2
+
+	if target_ratio < 0.0:
+		CombatFeel.spawn_text(Vector2(_camera_world_x, 215.0), "已处于最终阶段 P%d（按 R 可重新练习）" % cur_phase, Color(1.0, 0.86, 0.36), 1.15)
+		return false
+
+	CombatStats.practice_phase_jump_used = true
+	if _player != null and is_instance_valid(_player) and not _player.health.is_dead:
+		_player.health.reset_full(_player.health.max_hp)
+		_player.charge_ability.reset_full()
+		_player._kick_cd = 0.0
+		_player._spell_cd = 0.0
+		GameEvents.player_damaged.emit(_player.health.current_hp, _player.health.max_hp)
+
+	var desired_hp := _active_boss.health.max_hp * target_ratio
+	var dmg_needed := maxf(1.0, _active_boss.health.current_hp - desired_hp)
+	_active_boss.health.apply_damage(dmg_needed)
+	SfxSynth.play(&"skill_ready", 0.02, 0.5)
+	CombatFeel.spawn_text(Vector2(_camera_world_x, 210.0), "阶段练习直跳 → P%d（已回满状态 · 不计纪录）" % target_phase, Color(1.0, 0.88, 0.34), 1.3)
+	return true
 
 
 func _restart_current_run() -> void:
@@ -999,17 +1052,21 @@ func _on_enemy_defeated(enemy: EnemyBase) -> void:
 	elif enemy is ArchonSingularityBoss or enemy is TwinArcanistsBoss or enemy is FlamecallerRaggBoss or enemy is InquisitorVaelkBoss or enemy is VoidWeaverBoss or _current_mode == EncounterMode.ELITE_ONLY:
 		GameEvents.encounter_cleared.emit(enemy.display_name)
 		var summary := CombatStats.get_summary()
-		var rec_res := SaveManager.record_encounter_clear(_get_current_encounter_key(), summary)
-		if campaign_act >= 1 and campaign_act <= 5:
-			SaveManager.record_encounter_clear("campaign_act_%d" % campaign_act, summary)
-		var tags := PackedStringArray()
-		if bool(rec_res.get("is_new_best_grade", false)):
-			tags.append("★新最佳评级")
-		if bool(rec_res.get("is_new_best_time", false)):
-			tags.append("★新速通纪录")
-		if bool(rec_res.get("earned_no_hit_now", false)):
-			tags.append("★无伤徽章解锁")
-		var suffix := ("  " + " ".join(tags)) if not tags.is_empty() else ""
+		var suffix := ""
+		if CombatStats.practice_phase_jump_used:
+			suffix = "  [阶段练习 · 不计纪录]"
+		else:
+			var rec_res := SaveManager.record_encounter_clear(_get_current_encounter_key(), summary)
+			if campaign_act >= 1 and campaign_act <= 5:
+				SaveManager.record_encounter_clear("campaign_act_%d" % campaign_act, summary)
+			var tags := PackedStringArray()
+			if bool(rec_res.get("is_new_best_grade", false)):
+				tags.append("★新最佳评级")
+			if bool(rec_res.get("is_new_best_time", false)):
+				tags.append("★新速通纪录")
+			if bool(rec_res.get("earned_no_hit_now", false)):
+				tags.append("★无伤徽章解锁")
+			suffix = ("  " + " ".join(tags)) if not tags.is_empty() else ""
 		var can_next := (campaign_act >= 1 and campaign_act < 5)
 		var title_win := ("%s · 通关!" % _get_act_title(campaign_act)) if campaign_act >= 1 else "试炼通过!"
 		var sub_win := ("已击败 %s — 点击进入下一章或按 [N] 继续征途" % enemy.display_name) if can_next else ("已击败 %s — 点击下方按钮或按 R 重开 / Esc 返回" % enemy.display_name)
@@ -1115,11 +1172,44 @@ func _on_arena_phase_changed(new_phase: int) -> void:
 		_set_p2_platforms_enabled(true)
 		_phase_intensity = clampf(float(new_phase - 1) * 0.55, 0.5, 1.0)
 		if _active_boss != null and is_instance_valid(_active_boss):
-			CombatVfx.spawn_boss_phase_burst(_active_boss.global_position, _target_biome_ray_col)
+			var p_title := "PHASE %d  //  机制升级" % new_phase
+			var p_sub := "高台浮空阵展开 · 压迫升级"
+			var p_col := _target_biome_ray_col
+			if _active_boss is VoidWeaverBoss:
+				p_title = "PHASE 2  //  虚空裂隙降临"
+				p_sub = "浮空高台升起 · 拦截高台虚空魔典与腐化地板!"
+				p_col = Color(0.76, 0.42, 1.0)
+			elif _active_boss is FlamecallerRaggBoss:
+				p_title = "PHASE 2  //  炼狱熔核觉醒"
+				p_sub = "紫条火灵降临 · 拉断灼热锁链并震荡击晕火灵!"
+				p_col = Color(1.0, 0.46, 0.16)
+			elif _active_boss is InquisitorVaelkBoss:
+				if new_phase == 2:
+					p_title = "PHASE 2  //  圣殿双控试炼"
+					p_sub = "祈祷祭司登场 · 踢断祭司治疗 + 击晕瓦尔克紫条!"
+					p_col = Color(1.0, 0.84, 0.30)
+				else:
+					p_title = "PHASE 3  //  终末裁决降临"
+					p_sub = "施法加速 +20% · 双重圣枪冲锋 + 终末祷言极限断法!"
+					p_col = Color(1.0, 0.30, 0.42)
+			elif _active_boss is TwinArcanistsBoss:
+				p_title = "PHASE 2  //  日月共振 · 双重交响"
+				p_sub = "索尔青金踢断 + 露娜紫条击晕同步联动!"
+				p_col = Color(0.96, 0.62, 1.0)
+			elif _active_boss is ArchonSingularityBoss:
+				if new_phase == 2:
+					p_title = "PHASE 2  //  律法奇点联动"
+					p_sub = "踩圈符文塔 + 双奥术镜像同步展开!"
+					p_col = Color(0.42, 0.84, 1.0)
+				else:
+					p_title = "PHASE 3  //  时空奇点坍缩"
+					p_sub = "软狂暴倒计时启动 · 全力破防斩杀审判长!"
+					p_col = Color(1.0, 0.28, 0.46)
+
+			CombatVfx.spawn_boss_phase_burst(_active_boss.global_position, p_col)
+			CombatFeel.screen_flash(Color(p_col.r, p_col.g, p_col.b, 0.22), 0.26)
 			if _hud != null and _hud.has_method("show_cinematic_ribbon"):
-				var p_title := "PHASE %d  //  机制升级" % new_phase
-				var p_sub := "高台浮空阵展开 · 压迫升级" if new_phase == 2 else "终极狂暴阶段 · 全力断法与破防!"
-				_hud.show_cinematic_ribbon(p_title, p_sub, _target_biome_ray_col, 1.65)
+				_hud.show_cinematic_ribbon(p_title, p_sub, p_col, 1.85)
 		CombatFeel.chroma_pulse(0.015, 0.32)
 
 

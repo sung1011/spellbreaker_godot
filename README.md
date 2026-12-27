@@ -1,23 +1,24 @@
-# Project Spellbreaker（《断法者》v1.0 — Official Release）
+# Project Spellbreaker（《断法者》v2.2.0 — Official Release）
 
 > **在线浏览器直接试玩（GitHub Pages）**：https://sung1011.github.io/spellbreaker_godot/
 >
 > **发行包下载（Web / Windows / Linux）**：https://github.com/sung1011/spellbreaker_godot/releases
 >
-> 策划文档：[docs/GDD_v0.2.md](docs/GDD_v0.2.md)（融合定稿） | [docs/GDD_v0.1.md](docs/GDD_v0.1.md)（初版原型记录）
+> 文档：[docs/OPTIMIZATION_LOG.md](docs/OPTIMIZATION_LOG.md)（v2.2 量化优化日志） | [docs/GDD_v0.2.md](docs/GDD_v0.2.md)（融合定稿）
 
-一款使用 **Godot 4.4 (GDScript)** 开发的 2D 横版跑轰 Boss Rush 动作游戏：融合《洛克人》高速跑轰手感与《魔兽世界》团本战斗机制（5 大差异化团本 Boss + 全 6 战终极连战、大秘境每日/自定义词缀挑战、WarcraftLogs 风格死亡复盘、2 槽 `.tres` 圣物构筑、全键位自定义改键、三色读条、压哨断法、击晕递减、多层充能冲锋、WebGL2 2D Shader 与连断音阶反馈），并**彻底取消“接触掉血”**。
+一款使用 **Godot 4.4 (GDScript)** 开发的 2D 横版跑轰团本动作游戏：融合《洛克人 X》高速跑轰手感与《魔兽世界》团本战斗机制（5 幕横版卷轴战役 + 5 大差异化 Boss + 全 6 战终极连战、Blender 3D 特效序列帧与 28 张切线法线贴图实时 2D 光照、大秘境每日/自定义词缀、WarcraftLogs 风格死亡复盘、2 槽 `.tres` 圣物构筑、全键位自定义改键、极限闪避、过载穿透重炮、单挑 Boss `P2/P3` 阶段练习直跳），并**彻底取消“接触掉血”**。
 
-## v1.0 核心特性
-- **大秘境每日 / 自定义词缀挑战（`[V]` 或大厅顶部切换）**：
-  - 内置 4 大经典词缀：**残暴**（Boss HP +25% / 伤害 +15%）、**易爆**（定时生成可踢断/点掉的 `ExplosiveOrb` 易爆火球）、**火山**（脚下定时喷发熔岩柱预警）、**重伤**（血量低于 80% 持续流血至抬满），支持按日期种子生成的「今日双词缀」与四词缀地狱模式。
-- **WarcraftLogs / Details! 风格战斗日志与死因复盘**：
-  - 战败时自动弹出 **「死因复盘 // DEATH RECAP」**，按时间戳精准列出最近 4 条承伤来源、漏断法术与机制失误；通关时展示 **「团本战斗复盘 // COMBAT LOG」** 汇总断法命中率、压哨/漏断统计与大秘境词缀达成。
-- **一键自动化发版流水线（`.github/workflows/release.yml`）**：
-  - 推送 `v*.*.*` Tag 自动执行全套 43 项 Headless 测试 → 打包 Web (HTML5) / Windows x64 / Linux x64 归档 → 自动发布 GitHub Release 并同步更新 GitHub Pages。
-- **完整团本内容、构筑与手感基建（v0.1–v0.95）**：
-  - **5 大差异化 Boss + 全 6 战 Boss Rush（`[1]`–`[7]`）**：精英巡逻兵、虚空织法者·艾尔德、大裁判官·瓦尔克、炎魔唤法者·拉格、双子魔导·索尔与露娜、终极守关 Boss 5《大断法审判长·奥术奇点》（3 阶段 + 双镜像 + 光墙踩圈 + P3 软狂暴倒计时）。
-  - **2 槽 `.tres` 圣物构筑（`[Q]`/`[E]`）** + **3 流派（`[B]`）** + **3 档难度含全 Boss 史诗变体（`[Tab]`）** + **7 项核心键位自定义改键（`Esc`）** + **0.14s 输入缓冲 & WebGL2 Shader** + **Okabe-Ito 色盲配色 & 3 步实操教学（`[T]`）**。
+## v2.2.0 核心升级与特性
+- **严格自动化质检门禁（`tools/run_strict_tests.sh`）**：
+  - CI 与本地强制执行 **100% 中文字库缺字扫描（`tools/check_font_coverage.py`）** + **零容忍 `SCRIPT ERROR` / `Parse Error` 门禁** + **65 项全套 Headless 测试（Smoke 16 + Unit/Integration 32 + Balance Audit 17）**。
+- **Headless 战斗数值平衡仿真与精调（`tests/balance_audit.tscn`）**：
+  - 3 流派单体输出差距收敛至 **1.17x**（断法强双目标清场、炮台强持续枪伤、冰控强破防削韧）；碎韧圣印升级为击晕波削韧 `+85%` 且伤害 `+45%`；彻底消除史诗难度双子 P2 紫条击晕 CD 死锁与奇点 P1/P3 青金踢断 CD 死锁；5 位 Boss 血量校准至 18s–48s 爽快 TTK 区间。
+- **单挑 Boss `P2/P3` 阶段直跳练习（`[P]` 或暂停菜单）**：
+  - 支持在任意单挑 Boss 战中一键直跳 P2 / P3 练习高难转场机制，自动回满玩家状态并开启「不计正式纪录」保护标记。
+- **音画与可读性精修**：
+  - 升级 5 位 Boss 差异化转场横幅与主题闪光；完善 DBM 易爆球警报与屏幕空间方向威胁箭头；新增 BGM 关键时刻侧链闪避（断法 / 转场 / 击杀）与 SFX 复音动态压限防削波；修复主界面鼠标单击响应与全界面 100% 中文字形覆盖。
+- **完整团本、战役与商业化表现基建（v0.1–v2.1）**：
+  - 5 幕 3200px 横版卷轴战役 + 治疗圣坛 + Boss 雾门 + 2.5D 视差前景 + 6 首 Boss 专属哥特主题 BGM + 21 种程序化 Foley 音效 + 5 大 Boss 史诗专属变体 + 3 步实操教学（`[T]`）+ 免疫死亡训练房（`[0]`）。
 
 ## 操作说明
 
@@ -25,22 +26,23 @@
 | :--- | :--- | :--- |
 | 移动 / 瞄准方向 | `A / D / W / S` 或方向键（`F` 切 360° 鼠标瞄准） | 左摇杆 / 十字键 |
 | 跳跃 / 下穿平台 | `Space`（`S + Space` 下穿平台） | `A` |
-| 主武器射击 | `J` 或 鼠标左键 | `X` 或 `RT` |
-| 冲锋（2–3 层充能） | `Shift` 或 `K` | `B` 或 `RB` |
+| 主武器射击 / 穿透重炮 | `J` 或 鼠标左键（7 连射/断法/极限闪避自动装填） | `X` 或 `RT` |
+| 冲锋 / 极限闪避 | `Shift` 或 `K`（2–3 层充能） | `B` 或 `RB` |
 | 打断踢（断青金条） | `L` 或 鼠标右键 | `Y` 或 `LB` |
 | 读条击晕波（断紫条） | `U` 或 `Q` | `LT` |
-| 暂停 / 改键 / 无障碍 / 全屏 | `Esc` / `F11` | — |
+| 阶段练习直跳 P2 / P3 | `P` 或 `Esc` 暂停菜单（单挑 Boss 战） | — |
+| 暂停 / 改键 / 帮助 / 全屏 | `Esc` / `H` / `F11` | — |
 | 大厅选关 / 圣物 / 词缀 / 教学 / 木桩 | `1`–`7`，`Q / E`，`V`，`T`，`0` | — |
 | 难度 / 流派 / 瞄准 / BGM 静音 / 重开 | `Tab`，`B`，`F`，`M`，`R` | `Start` 重开 |
 
-## 运行 Headless 自动化测试（Godot 4.4）
+## 运行全套严格质检门禁（Godot 4.4）
 
 ```bash
-# 试炼场冒烟测试（16 项断言：物理层、精英战、艾尔德转场与破防）
-godot --headless --path . res://tests/smoke_test.tscn
+# 一键运行：100% 中文字库覆盖扫描 + Import + 冒烟测试(16) + 单元集成测试(32) + 数值平衡审计(17) + 零 SCRIPT ERROR 门禁
+bash tools/run_strict_tests.sh
 
-# 全套机制与 v1.0 单元/集成测试（27 组测试：含大秘境 4 词缀/每日种子、死因复盘日志、Boss 5、6 圣物、改键与全 Boss 史诗变体）
-godot --headless --path . res://tests/unit_tests.tscn
+# 新增界面中文文案后重编 Web 精简字库
+/usr/bin/python3 tools/rebuild_font.py
 ```
 
 ## 目录结构

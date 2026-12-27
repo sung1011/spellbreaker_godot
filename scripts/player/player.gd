@@ -100,14 +100,17 @@ var _step_dust_timer: float = 0.0
 var _scarf_points: Array[Vector2] = []
 
 var _active_kick_cd_max: float = KICK_COOLDOWN
+var _active_kick_dmg_mult: float = 1.0
 var _active_shoot_interval: float = SHOOT_INTERVAL
 var _active_bullet_dmg_mult: float = 1.0
 var _active_cast_move_scale: float = SPELL_MOVE_SCALE
 var _active_spell_cd_max: float = SPELL_COOLDOWN
 var _active_shockwave_radius: float = 210.0
+var _active_shockwave_dmg_mult: float = 1.0
 var _active_shockwave_stagger: float = 45.0
 var _active_stun_duration: float = 1.8
 var _interrupt_lightning_enabled: bool = false
+var _active_interrupt_lightning_dmg: float = 48.0
 var _lightning_arcs: Array[Dictionary] = []
 
 
@@ -225,14 +228,17 @@ func _ready() -> void:
 
 func apply_talent_profile(profile: Dictionary) -> void:
 	_active_kick_cd_max = float(profile.get("kick_cd", KICK_COOLDOWN))
+	_active_kick_dmg_mult = float(profile.get("kick_dmg_mult", 1.0))
 	_active_shoot_interval = SHOOT_INTERVAL * float(profile.get("shoot_interval_mult", 1.0))
 	_active_bullet_dmg_mult = float(profile.get("bullet_dmg_mult", 1.0))
 	_active_cast_move_scale = float(profile.get("cast_move_scale", SPELL_MOVE_SCALE))
 	_active_spell_cd_max = float(profile.get("spell_cd", SPELL_COOLDOWN))
 	_active_shockwave_radius = float(profile.get("shockwave_radius", 210.0))
+	_active_shockwave_dmg_mult = float(profile.get("shockwave_dmg_mult", 1.0))
 	_active_shockwave_stagger = float(profile.get("shockwave_stagger", 45.0))
 	_active_stun_duration = float(profile.get("stun_duration", 1.8))
 	_interrupt_lightning_enabled = bool(profile.get("interrupt_lightning", false))
+	_active_interrupt_lightning_dmg = float(profile.get("interrupt_lightning_dmg", 48.0))
 	if charge_ability != null:
 		charge_ability.configure(&"charge", int(profile.get("max_charges", 2)), CHARGE_COOLDOWN)
 
@@ -533,7 +539,7 @@ func _perform_interrupt_kick() -> void:
 	_squash_scale = Vector2(1.24, 0.82)
 	CombatFeel.camera_kick(Vector2(float(facing) * 5.5, 0.0))
 	CombatVfx.spawn_slash_arc(global_position + Vector2(float(facing) * 32.0, -4.0), facing, Color(1.0, 0.88, 0.28), Color(0.28, 0.96, 1.0), 58.0, 0.22)
-	var dmg := 18.0 * status.damage_buff_multiplier
+	var dmg := 18.0 * _active_kick_dmg_mult * status.damage_buff_multiplier
 	var atk := CombatAttack.make(dmg, self, 12.0, true, 0.0, Vector2(float(facing) * 180.0, -60.0), &"interrupt_kick")
 	kick_hitbox.arm(atk)
 	SfxSynth.play(&"kick", 0.06)
@@ -544,7 +550,7 @@ func _on_spell_cast_completed(_spell: SpellData) -> void:
 	_shockwave_ring_timer = 0.35
 	_shockwave_ring_pos = global_position + Vector2(float(facing) * 28.0, 0.0)
 	var relic_eff := CombatStats.get_relic_effects()
-	var dmg := _spell_data.damage * status.damage_buff_multiplier
+	var dmg := _spell_data.damage * _active_shockwave_dmg_mult * float(relic_eff["shockwave_damage_mult"]) * status.damage_buff_multiplier
 	var stagger_val := _active_shockwave_stagger * float(relic_eff["shockwave_stagger_mult"])
 	var atk := CombatAttack.make(dmg, self, stagger_val, true, _active_stun_duration, Vector2(float(facing) * 120.0, -80.0), &"arcane_shockwave")
 
@@ -609,7 +615,7 @@ func _on_interrupt_succeeded(target: Node2D, _spell_name: String) -> void:
 
 func _trigger_interrupt_chain_lightning(origin_target: Node2D) -> void:
 	var zapped := 0
-	var zap_atk := CombatAttack.make(30.0 * status.damage_buff_multiplier, self, 15.0, false, 0.0, Vector2.ZERO, &"breaker_lightning")
+	var zap_atk := CombatAttack.make(_active_interrupt_lightning_dmg * status.damage_buff_multiplier, self, 20.0, false, 0.0, Vector2.ZERO, &"breaker_lightning")
 	for enemy in get_tree().get_nodes_in_group("enemies"):
 		if zapped >= 2 or not is_instance_valid(enemy) or not (enemy is Node2D):
 			continue

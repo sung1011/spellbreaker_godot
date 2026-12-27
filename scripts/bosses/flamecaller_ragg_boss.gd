@@ -21,8 +21,8 @@ var _spell_searing_tether: SpellData
 
 func _init() -> void:
 	display_name = "炎魔唤法者·拉格"
-	max_hp = 720.0
-	max_stagger = 100.0
+	max_hp = 1150.0
+	max_stagger = 115.0
 	uses_stagger_bar = true
 	immune_to_hard_stun = true
 	is_main_boss = true

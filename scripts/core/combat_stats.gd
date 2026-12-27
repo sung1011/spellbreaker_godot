@@ -35,6 +35,7 @@ var pillar_crashes: int = 0
 var tethers_broken: int = 0
 var perfect_dashes: int = 0
 var mechanic_failures: int = 0
+var practice_phase_jump_used: bool = false
 var combat_log: Array[Dictionary] = []
 
 const ATTACK_LABELS := {
@@ -137,6 +138,7 @@ func get_relic_effects() -> Dictionary:
 		"last_second_heal": 0.0,
 		"charge_landing_blast_damage": 0.0,
 		"shockwave_stagger_mult": 1.0,
+		"shockwave_damage_mult": 1.0,
 		"interrupt_spell_cdr": 0.0,
 		"high_hp_weapon_bonus": 0.0,
 		"mechanic_clear_heal": 0.0,
@@ -145,6 +147,7 @@ func get_relic_effects() -> Dictionary:
 		eff["last_second_heal"] += r.last_second_heal
 		eff["charge_landing_blast_damage"] += r.charge_landing_blast_damage
 		eff["shockwave_stagger_mult"] *= r.shockwave_stagger_mult
+		eff["shockwave_damage_mult"] *= r.shockwave_damage_mult
 		eff["interrupt_spell_cdr"] += r.interrupt_spell_cdr
 		eff["high_hp_weapon_bonus"] += r.high_hp_weapon_bonus
 		eff["mechanic_clear_heal"] += r.mechanic_clear_heal
@@ -250,6 +253,7 @@ func reset(start_immediately: bool = true) -> void:
 	tethers_broken = 0
 	perfect_dashes = 0
 	mechanic_failures = 0
+	practice_phase_jump_used = false
 	combat_log.clear()
 
 

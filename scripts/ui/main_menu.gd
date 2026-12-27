@@ -407,7 +407,7 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var mb := event as InputEventMouseButton
-		_handle_click(get_local_mouse_position(), mb.double_click)
+		_handle_click(mb.position, mb.double_click)
 		accept_event()
 
 

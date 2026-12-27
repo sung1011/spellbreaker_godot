@@ -91,6 +91,9 @@ var _loops: Dictionary = {}        # Default theme loops 0..3 (kept for fast sta
 var _theme_loops: Dictionary = {}  # Lazy-cached Boss theme loops keyed by "%s_%d"
 var _fade_timer: float = 0.0
 var _fade_duration: float = 0.28
+var _duck_db: float = 0.0
+var _duck_timer: float = 0.0
+var _duck_duration: float = 0.45
 
 
 func _ready() -> void:
@@ -107,16 +110,51 @@ func _ready() -> void:
 
 	GameEvents.arena_phase_changed.connect(func(phase: int) -> void:
 		set_intensity(clampi(phase, 1, 3))
+		if phase >= 2:
+			duck(-6.5, 0.55)
+	)
+	GameEvents.player_interrupt_succeeded.connect(func(_t: Node2D, _s: String) -> void:
+		duck(-5.5, 0.34)
+	)
+	GameEvents.player_last_second_interrupt.connect(func(_t: Node2D, _s: String) -> void:
+		duck(-7.5, 0.48)
+	)
+	GameEvents.encounter_cleared.connect(func(_n: String) -> void:
+		duck(-8.0, 0.65)
 	)
 
 
 func _process(delta: float) -> void:
 	if _player == null or muted:
 		return
+	var changed := false
 	if _fade_timer > 0.0:
 		_fade_timer = maxf(0.0, _fade_timer - delta)
-		var t := 1.0 - (_fade_timer / maxf(0.01, _fade_duration))
-		_player.volume_db = lerpf(BASE_VOLUME_DB - 14.0, BASE_VOLUME_DB, t)
+		changed = true
+	if _duck_timer > 0.0:
+		_duck_timer = maxf(0.0, _duck_timer - delta)
+		changed = true
+	if changed:
+		_player.volume_db = get_effective_volume_db()
+
+
+func duck(amount_db: float = -7.5, duration: float = 0.45) -> void:
+	_duck_db = minf(_duck_db if _duck_timer > 0.0 else 0.0, clampf(amount_db, -18.0, 0.0))
+	_duck_duration = maxf(0.08, duration)
+	_duck_timer = maxf(_duck_timer, _duck_duration)
+	if _player != null and not muted:
+		_player.volume_db = get_effective_volume_db()
+
+
+func get_effective_volume_db() -> float:
+	var vol := BASE_VOLUME_DB
+	if _fade_timer > 0.0:
+		var ft := 1.0 - (_fade_timer / maxf(0.01, _fade_duration))
+		vol = lerpf(BASE_VOLUME_DB - 14.0, BASE_VOLUME_DB, ft)
+	if _duck_timer > 0.0:
+		var dt := clampf(_duck_timer / maxf(0.01, _duck_duration), 0.0, 1.0)
+		vol += _duck_db * dt
+	return vol
 
 
 func set_boss_theme(theme_name: StringName) -> void:

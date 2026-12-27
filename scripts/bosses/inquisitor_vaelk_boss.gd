@@ -34,8 +34,8 @@ var _spell_final_verdict: SpellData
 
 func _init() -> void:
 	display_name = "大裁判官·瓦尔克"
-	max_hp = 760.0
-	max_stagger = 110.0
+	max_hp = 1280.0
+	max_stagger = 120.0
 	uses_stagger_bar = true
 	immune_to_hard_stun = true
 	is_main_boss = true

@@ -559,13 +559,18 @@ func _draw_minimal_telemetry_and_dbm(font: Font) -> void:
 	_canvas.draw_string(font, pill.position + Vector2(204.0, 21.5), "[H] 键位", HORIZONTAL_ALIGNMENT_RIGHT, 72.0, 10.2, Color(0.62, 0.76, 0.94))
 
 	var dbm_y := 58.0
+	if CombatStats.practice_phase_jump_used:
+		var pr_panel := Rect2(972.0, dbm_y, 286.0, 22.0)
+		_draw_glass_panel(pr_panel, Color(1.0, 0.82, 0.28, 0.90), 1.3, false, 0.86)
+		_canvas.draw_string(font, pr_panel.position + Vector2(9.0, 15.0), "★ 阶段练习模式（按 P 跳阶段 · 不计纪录）", HORIZONTAL_ALIGNMENT_LEFT, 268.0, 10.0, Color(1.0, 0.92, 0.46))
+		dbm_y += 26.0
 	if not CombatStats.active_affixes.is_empty():
 		var af_panel := Rect2(972.0, dbm_y, 286.0, 22.0)
 		_draw_glass_panel(af_panel, Color(1.0, 0.56, 0.22, 0.85), 1.2, false, 0.82)
 		_canvas.draw_string(font, af_panel.position + Vector2(9.0, 15.0), "词缀: %s" % AffixConfig.format_affix_names(CombatStats.active_affixes), HORIZONTAL_ALIGNMENT_LEFT, 268.0, 10.2, Color(1.0, 0.80, 0.38))
 		dbm_y += 26.0
 
-	# WoW DBM Live Raid Mechanics Tracker (auto-detects active Towers, Tethers & Add Casters!)
+	# WoW DBM Live Raid Mechanics Tracker (auto-detects active Towers, Tethers, Explosive Orbs & Add Casters!)
 	var alerts: Array[Dictionary] = []
 	var tree := get_tree()
 	if tree != null:
@@ -585,8 +590,9 @@ func _draw_minimal_telemetry_and_dbm(font: Font) -> void:
 				if not eb.is_main_boss and not eb.health.is_dead and eb.cast_bar != null and eb.cast_bar.is_casting and eb.cast_bar.current_spell != null:
 					var sp := eb.cast_bar.current_spell
 					if sp.interruptible or sp.requires_stun_to_interrupt:
-						var tag := "紫条击晕" if sp.requires_stun_to_interrupt else "青金踢断"
-						var c := Color(0.78, 0.42, 1.0) if sp.requires_stun_to_interrupt else Color(0.28, 0.92, 1.0)
+						var is_orb := eb is ExplosiveOrb
+						var tag := "快踢/点爆!" if is_orb else ("紫条击晕" if sp.requires_stun_to_interrupt else "青金踢断")
+						var c := Color(1.0, 0.74, 0.20) if is_orb else (Color(0.78, 0.42, 1.0) if sp.requires_stun_to_interrupt else Color(0.28, 0.92, 1.0))
 						var rem := eb.cast_bar.get_remaining_time()
 						var short_name := _short_enemy_name(eb.display_name)
 						alerts.append({"txt": "◆ %s (%s) %.1fs" % [short_name, tag, rem], "frac": clampf(1.0 - eb.cast_bar.get_progress(), 0.0, 1.0), "col": c, "pos": eb.global_position})
@@ -701,7 +707,7 @@ func _draw_help_overlay(font: Font) -> void:
 		["◆ 青金条 → 打断踢", "%s / 右键 突刺踢断（空中可滞空反冲 · 压哨享+35%%伤）" % kik, Color(1.0, 0.88, 0.34)],
 		["◆ 紫色条 → 击晕打断", "%s 蓄力奥术震荡波（强控硬晕 / 重削韧破防）" % spl, Color(0.82, 0.52, 1.0)],
 		["◆ 红色条 → 不可打断", "用冲锋极限闪避或跳跃高台规避主动预警" , Color(1.0, 0.36, 0.46)],
-		["快捷功能", "Tab 难度 · B 流派 · V 词缀 · F 瞄准 · R 重开 · Esc 暂停", Color(0.68, 0.78, 0.92)],
+		["快捷功能", "P 跳阶段练习 · Tab 难度 · B 流派 · V 词缀 · F 瞄准 · R 重开", Color(0.68, 0.78, 0.92)],
 	]
 	for i in range(rows.size()):
 		var ry := box.position.y + 78.0 + float(i) * 36.0
