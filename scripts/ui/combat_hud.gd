@@ -671,19 +671,18 @@ func _draw_transient_footer_hints(font: Font) -> void:
 		_canvas.draw_string(font, apill.position + Vector2(0.0, 17.5), "点击画面或按任意键激活网页音效与输入", HORIZONTAL_ALIGNMENT_CENTER, apill.size.x, 11.5, Color(1.0, 0.92, 0.48))
 		return
 
-	if _mode_label.contains("训练房") and not help_overlay_open and _banner_title.is_empty():
+	if _mode_label.contains("训练") and not help_overlay_open and _banner_title.is_empty():
 		var tpill := Rect2(360.0, 678.0, 560.0, 24.0)
-		_canvas.draw_rect(tpill, Color(0.03, 0.05, 0.10, 0.72))
-		_canvas.draw_rect(tpill, Color(0.32, 0.88, 1.0, 0.48), false, 1.0)
-		_canvas.draw_string(font, tpill.position + Vector2(0.0, 16.0), "训练房  ·  [B] 切流派  ·  [Tab] 切难度  ·  [H] 机制速查  ·  [Esc] 暂停", HORIZONTAL_ALIGNMENT_CENTER, tpill.size.x, 10.5, Color(0.84, 0.94, 1.0, 0.92))
+		_draw_glass_panel(tpill, Color(0.32, 0.88, 1.0, 0.72), 1.1, false, 0.86)
+		_canvas.draw_string(font, tpill.position + Vector2(0.0, 16.0), "训练房  ·  [B] 切流派  ·  [Tab] 切难度  ·  [H] 机制速查  ·  [Esc] 暂停", HORIZONTAL_ALIGNMENT_CENTER, tpill.size.x, 10.5, Color(0.90, 0.96, 1.0, 0.96))
 		return
 
 	if _intro_hint_timer > 0.0 and not help_overlay_open and _banner_title.is_empty():
 		var a := clampf(_intro_hint_timer / 1.2, 0.0, 1.0)
 		var hpill := Rect2(430.0, 678.0, 420.0, 24.0)
-		_canvas.draw_rect(hpill, Color(0.03, 0.05, 0.10, 0.65 * a))
-		_canvas.draw_rect(hpill, Color(0.36, 0.76, 0.96, 0.45 * a), false, 1.0)
-		_canvas.draw_string(font, hpill.position + Vector2(0.0, 16.0), "按 [H] 随时查看键位与三色打断机制  ·  [Esc] 暂停设置", HORIZONTAL_ALIGNMENT_CENTER, hpill.size.x, 10.5, Color(0.84, 0.92, 1.0, a))
+		_canvas.draw_rect(hpill, Color(0.025, 0.042, 0.095, 0.82 * a))
+		_canvas.draw_rect(hpill, Color(0.36, 0.80, 1.0, 0.62 * a), false, 1.1)
+		_canvas.draw_string(font, hpill.position + Vector2(0.0, 16.0), "按 [H] 随时查看键位与三色打断机制  ·  [Esc] 暂停设置", HORIZONTAL_ALIGNMENT_CENTER, hpill.size.x, 10.5, Color(0.90, 0.95, 1.0, a))
 
 
 func _draw_help_overlay(font: Font) -> void:
