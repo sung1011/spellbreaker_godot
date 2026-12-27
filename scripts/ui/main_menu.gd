@@ -400,9 +400,15 @@ func _unhandled_input(event: InputEvent) -> void:
 				if idx < encounters.size():
 					selected_encounter_idx = idx
 					launch_selected_trial()
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+
+
+func _gui_input(event: InputEvent) -> void:
+	if not _transition_target.is_empty():
+		return
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var mb := event as InputEventMouseButton
-		_handle_click(mb.position, mb.double_click)
+		_handle_click(get_local_mouse_position(), mb.double_click)
+		accept_event()
 
 
 func _activate_title_option(idx: int) -> void:
@@ -729,7 +735,7 @@ func _draw_title_screen(font: Font) -> void:
 		draw_string(font, r.position + Vector2(16.0, 39.0), str(it["sub"]), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 24.0, 9.8, Color(0.74, 0.84, 0.96))
 
 	# 4. Crisp Minimalist Footer Strip
-	draw_string(font, Vector2(74.0, 692.0), "PROJECT SPELLBREAKER v2.0  ·  上下键 / 鼠标选择 · Enter 确认 · F11 全屏", HORIZONTAL_ALIGNMENT_LEFT, 720.0, 11.0, Color(0.72, 0.82, 0.94))
+	draw_string(font, Vector2(74.0, 692.0), "PROJECT SPELLBREAKER v2.2  ·  上下键 / 鼠标选择 · Enter 确认 · F11 全屏", HORIZONTAL_ALIGNMENT_LEFT, 720.0, 11.0, Color(0.72, 0.82, 0.94))
 	draw_string(font, Vector2(880.0, 692.0), "累计通关 %d 次" % SaveManager.get_total_clears(), HORIZONTAL_ALIGNMENT_RIGHT, 344.0, 11.5, Color(0.42, 0.96, 0.78))
 
 

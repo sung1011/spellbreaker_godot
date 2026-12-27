@@ -72,11 +72,8 @@ jobs:
             -d ~/.local/share/godot/export_templates/${{ env.GODOT_TEMPLATE_DIR }}
           rm -f /tmp/templates.tpz
 
-      - name: Import & Run Full Test Suite Gate
-        run: |
-          ~/.local/godot/${GODOT_BIN} --headless --path . --import
-          ~/.local/godot/${GODOT_BIN} --headless --path . res://tests/smoke_test.tscn
-          ~/.local/godot/${GODOT_BIN} --headless --path . res://tests/unit_tests.tscn
+      - name: Run Strict QA Gate (100% CJK Font Coverage + Zero SCRIPT ERROR Tests)
+        run: GODOT_BIN=~/.local/godot/${GODOT_BIN} bash tools/run_strict_tests.sh
 
       - name: Export & Package Web / Windows / Linux Archives
         run: |

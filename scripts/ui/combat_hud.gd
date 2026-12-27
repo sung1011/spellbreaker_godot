@@ -588,8 +588,10 @@ func _draw_minimal_telemetry_and_dbm(font: Font) -> void:
 						var tag := "紫条击晕" if sp.requires_stun_to_interrupt else "青金踢断"
 						var c := Color(0.78, 0.42, 1.0) if sp.requires_stun_to_interrupt else Color(0.28, 0.92, 1.0)
 						var rem := eb.cast_bar.get_remaining_time()
-						alerts.append({"txt": "◆ %s (%s) %.1fs" % [eb.display_name.left(6), tag, rem], "frac": clampf(1.0 - eb.cast_bar.get_progress(), 0.0, 1.0), "col": c, "pos": eb.global_position})
+						var short_name := _short_enemy_name(eb.display_name)
+						alerts.append({"txt": "◆ %s (%s) %.1fs" % [short_name, tag, rem], "frac": clampf(1.0 - eb.cast_bar.get_progress(), 0.0, 1.0), "col": c, "pos": eb.global_position})
 
+	var xform := get_viewport().get_canvas_transform() if get_viewport() != null else Transform2D.IDENTITY
 	for idx in range(mini(alerts.size(), 3)):
 		var al: Dictionary = alerts[idx]
 		var col: Color = al["col"]
@@ -599,16 +601,37 @@ func _draw_minimal_telemetry_and_dbm(font: Font) -> void:
 		_canvas.draw_string(font, rect.position + Vector2(9.0, 15.0), str(al["txt"]), HORIZONTAL_ALIGNMENT_LEFT, 268.0, 10.5, col.lightened(0.18))
 		dbm_y += 26.0
 
-		# Peripheral directional pointer beside player for urgent off-side mechanic targets
-		var target_p: Vector2 = al["pos"]
-		if target_p != Vector2.ZERO and _player != null and is_instance_valid(_player):
-			var delta_v := target_p - _player.global_position
-			if delta_v.length() > 210.0:
+		# Peripheral directional pointer in SCREEN coordinates (works in both Arenas & 3200px Campaign!)
+		var target_world: Vector2 = al["pos"]
+		if target_world != Vector2.ZERO and _player != null and is_instance_valid(_player):
+			var player_scr: Vector2 = xform * _player.global_position
+			var target_scr: Vector2 = xform * target_world
+			var delta_v := target_scr - player_scr
+			if delta_v.length() > 190.0:
 				var d := delta_v.normalized()
-				var tip := _player.global_position + d * 64.0
+				var tip := player_scr + d * 68.0
+				tip.x = clampf(tip.x, 42.0, 1238.0)
+				tip.y = clampf(tip.y, 118.0, 654.0)
 				var perp := Vector2(-d.y, d.x)
-				var pulse_a := 0.55 + 0.45 * sin(_ui_time * 12.0)
-				_canvas.draw_colored_polygon(PackedVector2Array([tip + d * 10.0, tip - d * 5.0 + perp * 6.0, tip - d * 5.0 - perp * 6.0]), Color(col.r, col.g, col.b, pulse_a))
+				var pulse_a := 0.58 + 0.42 * sin(_ui_time * 12.0)
+				_canvas.draw_colored_polygon(PackedVector2Array([tip + d * 11.0, tip - d * 6.0 + perp * 6.5, tip - d * 6.0 - perp * 6.5]), Color(col.r, col.g, col.b, pulse_a))
+
+
+func _short_enemy_name(raw: String) -> String:
+	var s := raw.strip_edges()
+	var p_idx := s.find("(")
+	if p_idx > 0:
+		s = s.left(p_idx).strip_edges()
+	var cp_idx := s.find("（")
+	if cp_idx > 0:
+		s = s.left(cp_idx).strip_edges()
+	if s.begins_with("精英 · "):
+		s = s.substr(5).strip_edges()
+	elif s.begins_with("精英·"):
+		s = s.substr(3).strip_edges()
+	if s.length() > 7:
+		s = s.left(7)
+	return s
 
 
 func _draw_cinematic_ribbon(font: Font) -> void:
@@ -640,6 +663,13 @@ func _draw_transient_footer_hints(font: Font) -> void:
 		var apill := Rect2(440.0, 672.0, 400.0, 26.0)
 		_draw_glass_panel(apill, Color(1.0, 0.86, 0.30, 0.9), 1.4, true)
 		_canvas.draw_string(font, apill.position + Vector2(0.0, 17.5), "点击画面或按任意键激活网页音效与输入", HORIZONTAL_ALIGNMENT_CENTER, apill.size.x, 11.5, Color(1.0, 0.92, 0.48))
+		return
+
+	if _mode_label.contains("训练房") and not help_overlay_open and _banner_title.is_empty():
+		var tpill := Rect2(360.0, 678.0, 560.0, 24.0)
+		_canvas.draw_rect(tpill, Color(0.03, 0.05, 0.10, 0.72))
+		_canvas.draw_rect(tpill, Color(0.32, 0.88, 1.0, 0.48), false, 1.0)
+		_canvas.draw_string(font, tpill.position + Vector2(0.0, 16.0), "训练房  ·  [B] 切流派  ·  [Tab] 切难度  ·  [H] 机制速查  ·  [Esc] 暂停", HORIZONTAL_ALIGNMENT_CENTER, tpill.size.x, 10.5, Color(0.84, 0.94, 1.0, 0.92))
 		return
 
 	if _intro_hint_timer > 0.0 and not help_overlay_open and _banner_title.is_empty():

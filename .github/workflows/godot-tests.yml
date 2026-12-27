@@ -33,11 +33,5 @@ jobs:
           unzip -o /tmp/godot.zip -d ~/.local/godot
           chmod +x ~/.local/godot/${GODOT_BIN}
 
-      - name: Import Godot project
-        run: ~/.local/godot/${GODOT_BIN} --headless --path . --import
-
-      - name: Run Smoke Tests (16 assertions)
-        run: ~/.local/godot/${GODOT_BIN} --headless --path . res://tests/smoke_test.tscn
-
-      - name: Run Unit & Integration Tests
-        run: ~/.local/godot/${GODOT_BIN} --headless --path . res://tests/unit_tests.tscn
+      - name: Run Strict QA Gate (100% CJK Font Coverage + Zero SCRIPT ERROR Tests)
+        run: GODOT_BIN=~/.local/godot/${GODOT_BIN} bash tools/run_strict_tests.sh

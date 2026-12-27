@@ -93,6 +93,6 @@ func _draw() -> void:
 	var half := body_size * 0.5
 	var font := ThemeDB.fallback_font
 	if font != null:
-		draw_string(font, Vector2(-78.0, half.y + 18.0), display_name, HORIZONTAL_ALIGNMENT_CENTER, 156.0, 11.5, accent)
+		draw_string(font, Vector2(-78.0, half.y + 24.0), display_name, HORIZONTAL_ALIGNMENT_CENTER, 156.0, 11.5, accent)
 
 	_draw_status_overlays()

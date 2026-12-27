@@ -110,24 +110,24 @@ func get_step_prompt() -> String:
 		Step.STUN_PURPLE:
 			return "步骤 3/3 [击晕破紫条]：紫条免疫踢断! 靠近木桩按 Q 或 U 释放《奥术震荡波》击晕打断!"
 		_:
-			return "新手教学已完成! 按 1-6 进入实战试炼，或按 Esc 返回试炼大厅"
+			return "新手教学已完成! 按 1-7 进入实战试炼，或按 Esc 返回试炼大厅"
 
 
 func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	# Top objective banner
 	var box := Rect2(290.0, 124.0, 700.0, 44.0)
-	var accent := Color(0.35, 1.0, 0.72) if current_step == Step.COMPLETED else Color(1.0, 0.86, 0.32)
+	var accent := Color(0.24, 0.98, 0.48) if current_step == Step.COMPLETED else Color(1.0, 0.86, 0.32)
 	draw_rect(box, Color(0.05, 0.08, 0.14, 0.92))
 	draw_rect(box, accent, false, 2.0)
 	if font != null:
 		draw_string(font, box.position + Vector2(0.0, 28.0), get_step_prompt(), HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 13, accent)
 
-	# Step 1 Pass-Through Goal Zone on right side of dummy
+	# Step 1 Pass-Through Goal Zone on right side of dummy (vivid emerald green matching copy)
 	if current_step == Step.PASS_THROUGH:
-		var a := 0.22 + 0.12 * sin(_pulse)
+		var a := 0.24 + 0.14 * sin(_pulse)
 		var goal_rect := Rect2(_goal_x - 36.0, _floor_y - 110.0, 72.0, 110.0)
-		draw_rect(goal_rect, Color(0.32, 1.0, 0.68, a))
-		draw_rect(goal_rect, Color(0.38, 1.0, 0.72), false, 2.5)
+		draw_rect(goal_rect, Color(0.16, 0.96, 0.40, a))
+		draw_rect(goal_rect, Color(0.24, 1.0, 0.48), false, 2.8)
 		if font != null:
-			draw_string(font, Vector2(_goal_x - 50.0, _floor_y - 118.0), "穿身到达此区", HORIZONTAL_ALIGNMENT_CENTER, 100.0, 12, Color(0.38, 1.0, 0.72))
+			draw_string(font, Vector2(_goal_x - 50.0, _floor_y - 118.0), "穿身到达此区", HORIZONTAL_ALIGNMENT_CENTER, 100.0, 12, Color(0.32, 1.0, 0.54))
